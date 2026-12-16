@@ -598,3 +598,76 @@ const COOLDOWN = {
     ]
   }
 };
+
+/* ---------- 웜업·쿨다운 동작 애니메이션 매핑 ----------
+   모든 웜업·쿨다운 항목 n(동작 이름) → anims.js 의 루프 애니메이션 키.
+   이름이 같은데 목표·장소별로 다른 동작은 없으므로 이름 단위로 관리한다.
+   새 동작을 추가하면 여기에도 키를 넣어야 하며, work/check_data.js 가 누락을 잡는다.
+------------------------------------------------------------- */
+const ANIM_MAP = {
+  /* 어깨 준비 (SHOULDER_WARM) */
+  "고양이–소 자세": "cat-cow",
+  "폼롤러 흉추 펴기": "foam-roller",
+  "도어웨이 가슴 스트레칭": "doorway",
+  "밴드 외회전 + 견갑 서클": "band-er",
+  /* 웜업 — 심폐 예열 */
+  "트레드밀 걷기": "walk",
+  "빠르게 걷기": "walk",
+  "인클라인 워크": "walk",
+  "유산소 2분": "walk",
+  "제자리 걷기": "walk",
+  "제자리 걷기·마치": "walk",
+  "제자리 걷기·팔 흔들기": "walk",
+  "제자리 걷기·호흡": "walk",
+  "제자리 걷기 → 가볍게 뛰기": "walk",
+  "A스킵 (제자리 뛰기)": "a-skip",
+  /* 웜업 — 하체 */
+  "힙힌지 연습": "hip-hinge",
+  "힙힌지 + 글루트 브리지": "hip-hinge",
+  "맨몸 스쿼트": "squat",
+  "레그 스윙": "leg-swing",
+  "액티브 햄스트링 스윙": "leg-swing",
+  "레그 스윙 + 어깨 원": "leg-swing",
+  "워킹 런지": "lunge",
+  "제자리 런지": "lunge",
+  "불가리안 균형 연습": "lunge",
+  "사이드 런지": "side-lunge",
+  "카프 레이즈": "calf-raise",
+  "카프 레이즈 + 발목 돌리기": "calf-raise",
+  "글루트 브리지": "glute-bridge",
+  /* 웜업 — 상체·어깨 */
+  "밴드 풀어파트": "band-pull-apart",
+  "월 슬라이드": "wall-slide",
+  "밴드 외회전": "band-er",
+  "어깨 원 그리기": "shoulder-circle",
+  "캣카우": "cat-cow",
+  "쓰레드 니들": "thread-needle",
+  "흉추 회전 스트레칭": "thoracic-rotation",
+  "가슴 펙 스트레칭": "doorway",
+  "가벼운 푸시업": "pushup",
+  "인버티드 로우 or 푸시업": "pushup",
+  /* 쿨다운 — 정적 스트레칭 */
+  "대퇴사두 스트레칭": "quad-stretch",
+  "대퇴사두·힙플렉서 스트레칭": "quad-stretch",
+  "햄스트링 스트레칭": "hamstring-stretch",
+  "둔근(4자) 스트레칭": "figure4",
+  "종아리 스트레칭": "calf-stretch",
+  "종아리·아킬레스 스트레칭": "calf-stretch",
+  "광배 스트레칭": "lat-stretch",
+  "후면 삼각·목 스트레칭": "neck-trap",
+  "목·승모 이완": "neck-trap",
+  "크로스바디 어깨 스트레칭": "crossbody",
+  "호흡 정리": "breathing"
+};
+
+/* 항목 객체에 anim 키를 붙인다 — 화면(플레이어·루틴 카드)이 그대로 읽는다 */
+(function attachAnims() {
+  const put = s => { const k = ANIM_MAP[s.n]; if (k) s.anim = k; };
+  SHOULDER_WARM.forEach(put);
+  Object.values(WARMUP).forEach(byPlace => Object.values(byPlace).forEach(b => {
+    b.base.forEach(put); b.opt.forEach(put);
+  }));
+  Object.values(COOLDOWN).forEach(byPlace => Object.values(byPlace).forEach(list => list.forEach(put)));
+})();
+
+function animKeyFor(name) { return ANIM_MAP[name] || null; }

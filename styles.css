@@ -229,8 +229,20 @@ main#views { padding-bottom: 104px; }
 }
 .sub-head:first-child { margin-top: 0; }
 .sub-head span { font-size: 9.5px; font-weight: 700; color: var(--muted); }
-.stretch-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.stretch-list li { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; }
+.stretch-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.stretch-list li { display: block; }
+.stretch-row {
+  width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
+  text-align: left; padding: 6px 7px; border-radius: 10px; background: transparent;
+  border: 1px solid transparent; transition: background 0.15s ease, border-color 0.15s ease;
+}
+.stretch-row:active { background: rgba(204, 249, 74, 0.07); border-color: rgba(204, 249, 74, 0.3); }
+.block.cool .stretch-row:active { background: rgba(103, 232, 249, 0.07); border-color: rgba(103, 232, 249, 0.3); }
+.stretch-list .guide {
+  font-size: 9.5px; font-weight: 800; color: var(--lime); white-space: nowrap;
+  background: var(--lime-soft); border: 1px solid rgba(204, 249, 74, 0.25); border-radius: 7px; padding: 3px 6px;
+}
+.block.cool .stretch-list .guide { color: var(--cyan); background: rgba(103, 232, 249, 0.1); border-color: rgba(103, 232, 249, 0.25); }
 .stretch-list .nm { font-size: 11.5px; color: var(--text-2); line-height: 1.45; }
 .stretch-list .nm b { color: var(--text); font-weight: 700; margin-right: 4px; }
 .stretch-list .how { color: var(--muted); font-size: 10.5px; }
@@ -637,3 +649,228 @@ main#views { padding-bottom: 104px; }
 .kv b { font-weight: 700; }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .note { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+
+/* ============================================================
+   동작 애니메이션 가이드 (웜업·쿨다운 루프 SVG)
+   anims.js 의 ANIM_SVG + 아래 @keyframes 가 짝을 이룬다.
+   키를 추가하면 anims.js · data.js ANIM_MAP · work/check_data.js 도 함께 본다.
+   ============================================================ */
+.anim-stage {
+  position: relative; height: 190px; border-radius: 16px; overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background:
+    radial-gradient(120% 100% at 50% 0%, #18212c 0%, #0f151d 55%, #0a0e13 100%);
+  display: grid; place-items: center;
+}
+.anim-stage.big { height: 196px; }
+.anim-svg { width: 100%; height: 100%; display: block; }
+.anim-svg g { transform-box: view-box; }
+
+.anim-svg .ln, .anim-svg .ln2, .anim-svg .tgt, .anim-svg .eq, .anim-svg .ghost, .anim-svg .floor {
+  fill: none; stroke-linecap: round; stroke-linejoin: round;
+}
+.anim-svg .ln { stroke: #c6d0dd; stroke-width: 7; }
+.anim-svg .ln2 { stroke: #8e9bad; stroke-width: 5.5; }
+.anim-svg .tgt { stroke: var(--lime); stroke-width: 7.5; filter: drop-shadow(0 0 6px rgba(204, 249, 74, 0.45)); }
+.anim-svg .eq { stroke: #69758a; stroke-width: 4; }
+.anim-svg .ghost { stroke: rgba(204, 249, 74, 0.26); stroke-width: 2.5; stroke-dasharray: 5 8; }
+.anim-svg .hd { fill: #eef2f7; }
+.anim-svg .floor { stroke: rgba(255, 255, 255, 0.09); stroke-width: 2.5; }
+
+.anim-live {
+  position: absolute; top: 8px; right: 10px; font-size: 9px; font-weight: 800; letter-spacing: 0.4px;
+  color: var(--lime); background: rgba(204, 249, 74, 0.12); border: 1px solid rgba(204, 249, 74, 0.3);
+  border-radius: 999px; padding: 2px 7px;
+  animation: animLive 1.8s ease-in-out infinite;
+}
+@keyframes animLive { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+.anim-cap {
+  position: absolute; left: 10px; bottom: 8px; right: 10px;
+  display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap;
+  font-size: 9.5px; color: var(--muted); font-weight: 700;
+}
+.anim-cap b { color: var(--lime); font-size: 10.5px; font-weight: 800; }
+.anim-tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+
+/* ---------- 1. 걷기·유산소 ---------- */
+.anim-svg.a-walk .leg-f, .anim-svg.a-walk .arm-f { transform-origin: 116px 86px; animation: walkF 1.7s ease-in-out infinite; }
+.anim-svg.a-walk .arm-f { transform-origin: 117px 54px; }
+.anim-svg.a-walk .leg-b { transform-origin: 116px 86px; animation: walkB 1.7s ease-in-out infinite; }
+.anim-svg.a-walk .arm-b { transform-origin: 117px 54px; animation: walkB 1.7s ease-in-out infinite; }
+.anim-svg.a-walk .fig { animation: walkBob 0.85s ease-in-out infinite; }
+.anim-svg.a-walk .belt { stroke-dasharray: 9 11; animation: beltRun 0.9s linear infinite; }
+@keyframes walkF { 0%, 100% { transform: rotate(-17deg); } 50% { transform: rotate(15deg); } }
+@keyframes walkB { 0%, 100% { transform: rotate(15deg); } 50% { transform: rotate(-17deg); } }
+@keyframes walkBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes beltRun { to { stroke-dashoffset: -40; } }
+
+/* ---------- 2. A스킵 ---------- */
+.anim-svg.a-a-skip .leg-f { transform-origin: 113px 85px; animation: skipF 1.1s ease-in-out infinite; }
+.anim-svg.a-a-skip .leg-b { transform-origin: 113px 85px; animation: skipB 1.1s ease-in-out infinite; }
+.anim-svg.a-a-skip .arm-f { transform-origin: 114px 52px; animation: skipB 1.1s ease-in-out infinite; }
+.anim-svg.a-a-skip .arm-b { transform-origin: 114px 52px; animation: skipF 1.1s ease-in-out infinite; }
+.anim-svg.a-a-skip .fig { animation: skipBob 0.55s ease-in-out infinite; }
+@keyframes skipF { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(16deg); } }
+@keyframes skipB { 0%, 100% { transform: rotate(14deg); } 50% { transform: rotate(-10deg); } }
+@keyframes skipBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+/* ---------- 3. 고양이–소 ---------- */
+.anim-svg.a-cat-cow .spine-cat { animation: ccCat 3s ease-in-out infinite; }
+.anim-svg.a-cat-cow .spine-cow { animation: ccCow 3s ease-in-out infinite; }
+.anim-svg.a-cat-cow .head { transform-origin: 96px 100px; animation: ccHead 3s ease-in-out infinite; }
+@keyframes ccCat { 0%, 42% { opacity: 1; } 60%, 100% { opacity: 0; } }
+@keyframes ccCow { 0%, 42% { opacity: 0; } 60%, 100% { opacity: 1; } }
+@keyframes ccHead { 0%, 42% { transform: rotate(15deg); } 60%, 100% { transform: rotate(-17deg); } }
+
+/* ---------- 4. 폼롤러 흉추 ---------- */
+.anim-svg.a-foam-roller .upper { transform-origin: 128px 116px; animation: rollExt 2.6s ease-in-out infinite; }
+@keyframes rollExt { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-13deg); } }
+
+/* ---------- 5. 도어웨이 가슴 ---------- */
+.anim-svg.a-doorway .fig { animation: dwLean 2.8s ease-in-out infinite; }
+.anim-svg.a-doorway .pec { animation: dwPec 2.8s ease-in-out infinite; }
+@keyframes dwLean { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-11px); } }
+@keyframes dwPec { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* ---------- 6. 밴드 외회전 ---------- */
+.anim-svg.a-band-er .fore-l { transform-origin: 102px 74px; animation: erL 2.4s ease-in-out infinite; }
+.anim-svg.a-band-er .fore-r { transform-origin: 138px 74px; animation: erR 2.4s ease-in-out infinite; }
+@keyframes erL { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-40deg); } }
+@keyframes erR { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(40deg); } }
+
+/* ---------- 7. 밴드 풀어파트 ---------- */
+.anim-svg.a-band-pull-apart .arm-l { transform-origin: 120px 52px; animation: paArmL 2.2s ease-in-out infinite; }
+.anim-svg.a-band-pull-apart .arm-r { transform-origin: 120px 52px; animation: paArmR 2.2s ease-in-out infinite; }
+.anim-svg.a-band-pull-apart .band { transform-origin: 120px 66px; animation: paBand 2.2s ease-in-out infinite; }
+@keyframes paArmL { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-9deg); } }
+@keyframes paArmR { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(9deg); } }
+@keyframes paBand { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.22); } }
+
+/* ---------- 8. 월 슬라이드 ---------- */
+.anim-svg.a-wall-slide .arm { transform-origin: 129px 54px; animation: wsSlide 2.6s ease-in-out infinite; }
+@keyframes wsSlide { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-27deg); } }
+
+/* ---------- 9. 어깨 원 그리기 ---------- */
+.anim-svg.a-shoulder-circle .arm-l { transform-origin: 120px 52px; animation: scArm 2.8s linear infinite; }
+.anim-svg.a-shoulder-circle .arm-r { transform-origin: 120px 52px; animation: scArmRev 2.8s linear infinite; }
+.anim-svg.a-shoulder-circle .ring { animation: animLive 2.8s ease-in-out infinite; }
+@keyframes scArm { to { transform: rotate(360deg); } }
+@keyframes scArmRev { to { transform: rotate(-360deg); } }
+
+/* ---------- 10. 쓰레드 니들 ---------- */
+.anim-svg.a-thread-needle .trunk { transform-origin: 100px 100px; animation: tnRoll 2.8s ease-in-out infinite; }
+.anim-svg.a-thread-needle .arm { transform-origin: 104px 104px; animation: tnArm 2.8s ease-in-out infinite; }
+@keyframes tnRoll { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(9deg); } }
+@keyframes tnArm { 0%, 100% { transform: rotate(-38deg); } 50% { transform: rotate(-72deg); } }
+
+/* ---------- 11. 흉추 회전 ---------- */
+.anim-svg.a-thoracic-rotation .upper { transform-origin: 120px 108px; animation: trRot 3s ease-in-out infinite; }
+@keyframes trRot { 0%, 100% { transform: rotate(-18deg); } 50% { transform: rotate(18deg); } }
+
+/* ---------- 12. 힙힌지 ---------- */
+.anim-svg.a-hip-hinge .trunk { transform-origin: 116px 86px; animation: hhTrunk 2.8s ease-in-out infinite; }
+.anim-svg.a-hip-hinge .arm { transform-origin: 117px 54px; animation: hhArm 2.8s ease-in-out infinite; }
+@keyframes hhTrunk { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(50deg); } }
+@keyframes hhArm { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-44deg); } }
+
+/* ---------- 13. 맨몸 스쿼트 ---------- */
+.anim-svg.a-squat .fig { animation: sqDrop 2.6s ease-in-out infinite; }
+.anim-svg.a-squat .trunk { transform-origin: 116px 84px; animation: sqLean 2.6s ease-in-out infinite; }
+.anim-svg.a-squat .thigh { transform-origin: 116px 84px; animation: sqThigh 2.6s ease-in-out infinite; }
+.anim-svg.a-squat .shin { transform-origin: 124px 112px; animation: sqShin 2.6s ease-in-out infinite; }
+.anim-svg.a-squat .leg-b { transform-origin: 122px 84px; animation: sqBack 2.6s ease-in-out infinite; }
+.anim-svg.a-squat .arm { transform-origin: 117px 54px; animation: sqArm 2.6s ease-in-out infinite; }
+@keyframes sqDrop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(11px); } }
+@keyframes sqLean { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(9deg); } }
+@keyframes sqThigh { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-24deg); } }
+@keyframes sqShin { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(24deg); } }
+@keyframes sqBack { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-13deg); } }
+@keyframes sqArm { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-52deg); } }
+
+/* ---------- 14. 레그 스윙 ---------- */
+.anim-svg.a-leg-swing .swing { transform-origin: 100px 86px; animation: lsw 2.6s ease-in-out infinite; }
+@keyframes lsw { 0%, 100% { transform: rotate(-30deg); } 50% { transform: rotate(34deg); } }
+
+/* ---------- 15. 런지 ---------- */
+.anim-svg.a-lunge .fig { animation: lgDrop 2.6s ease-in-out infinite; }
+.anim-svg.a-lunge .leg-f { transform-origin: 116px 84px; animation: lgFront 2.6s ease-in-out infinite; }
+.anim-svg.a-lunge .leg-b { transform-origin: 116px 84px; animation: lgBack 2.6s ease-in-out infinite; }
+@keyframes lgDrop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(9px); } }
+@keyframes lgFront { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-13deg); } }
+@keyframes lgBack { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(11deg); } }
+
+/* ---------- 16. 사이드 런지 ---------- */
+.anim-svg.a-side-lunge .fig { animation: slShift 3s ease-in-out infinite; }
+.anim-svg.a-side-lunge .leg-r { transform-origin: 120px 88px; animation: slBend 3s ease-in-out infinite; }
+@keyframes slShift { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-15px); } }
+@keyframes slBend { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(9deg); } }
+
+/* ---------- 17. 카프 레이즈 ---------- */
+.anim-svg.a-calf-raise .fig { animation: crRise 2.2s ease-in-out infinite; }
+.anim-svg.a-calf-raise .foot { transform-origin: 131px 140px; animation: crFoot 2.2s ease-in-out infinite; }
+.anim-svg.a-calf-raise .ghost { animation: crGhost 2.2s ease-in-out infinite; }
+@keyframes crRise { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes crFoot { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-26deg); } }
+@keyframes crGhost { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.9; } }
+
+/* ---------- 17-b. 종아리·아킬레스 스트레칭 ---------- */
+.anim-svg.a-calf-stretch .fig { animation: csLean 2.8s ease-in-out infinite; }
+@keyframes csLean { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-9px); } }
+
+/* ---------- 18. 글루트 브리지 ---------- */
+.anim-svg.a-glute-bridge .hips { transform-origin: 72px 128px; animation: gbLift 2.8s ease-in-out infinite; }
+@keyframes gbLift { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-15px) rotate(-7deg); } }
+
+/* ---------- 19. 대퇴사두 스트레칭 ---------- */
+.anim-svg.a-quad-stretch .pull { transform-origin: 104px 86px; animation: qsPull 2.8s ease-in-out infinite; }
+.anim-svg.a-quad-stretch .hand { transform-origin: 103px 52px; animation: qsHand 2.8s ease-in-out infinite; }
+@keyframes qsPull { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+@keyframes qsHand { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-5deg); } }
+
+/* ---------- 20. 햄스트링 스트레칭 ---------- */
+.anim-svg.a-hamstring-stretch .trunk { transform-origin: 88px 90px; animation: hsLean 3s ease-in-out infinite; }
+@keyframes hsLean { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(31deg); } }
+
+/* ---------- 21. 둔근(4자) 스트레칭 ---------- */
+.anim-svg.a-figure4 .trunk { transform-origin: 112px 108px; animation: f4Lean 3s ease-in-out infinite; }
+.anim-svg.a-figure4 .crossed { animation: f4Cross 3s ease-in-out infinite; }
+@keyframes f4Lean { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(21deg); } }
+@keyframes f4Cross { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+
+/* ---------- 22. 광배 스트레칭 ---------- */
+.anim-svg.a-lat-stretch .trunk { transform-origin: 166px 118px; animation: latSink 3s ease-in-out infinite; }
+@keyframes latSink { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(7px) rotate(-5deg); } }
+
+/* ---------- 23. 목·승모 이완 ---------- */
+.anim-svg.a-neck-trap .neck { transform-origin: 120px 52px; animation: ntTilt 2.8s ease-in-out infinite; }
+.anim-svg.a-neck-trap .tgt { animation: ntPulse 2.8s ease-in-out infinite; }
+@keyframes ntTilt { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(22deg); } }
+@keyframes ntPulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+
+/* ---------- 24. 크로스바디 어깨 ---------- */
+.anim-svg.a-crossbody .armr { transform-origin: 122px 54px; animation: cbPull 2.4s ease-in-out infinite; }
+@keyframes cbPull { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-11deg); } }
+
+/* ---------- 25. 호흡 정리 (4초 들숨 / 6초 날숨) ---------- */
+.anim-svg.a-breathing .ribs { transform-origin: 120px 76px; animation: brRibs 10s ease-in-out infinite; }
+.anim-svg.a-breathing .bar { transform-origin: 72px 150px; animation: brBar 10s linear infinite; }
+.anim-svg.a-breathing .lab { font-size: 9.5px; font-weight: 800; fill: var(--lime); text-anchor: middle; letter-spacing: 0.3px; }
+.anim-svg.a-breathing .lab.in { animation: brIn 10s steps(1) infinite; }
+.anim-svg.a-breathing .lab.out { animation: brOut 10s steps(1) infinite; }
+@keyframes brRibs { 0% { transform: scale(1); } 40%, 60% { transform: scale(1.13); } 100% { transform: scale(1); } }
+@keyframes brBar { 0% { transform: scaleX(0.04); } 40%, 60% { transform: scaleX(1); } 100% { transform: scaleX(0.04); } }
+@keyframes brIn { 0%, 39% { opacity: 1; } 40%, 100% { opacity: 0; } }
+@keyframes brOut { 0%, 39% { opacity: 0; } 40%, 100% { opacity: 1; } }
+
+/* ---------- 26. 푸시업 ---------- */
+.anim-svg.a-pushup .fig { animation: puDrop 2.2s ease-in-out infinite; }
+.anim-svg.a-pushup .upper { transform-origin: 152px 118px; animation: puTorso 2.2s ease-in-out infinite; }
+.anim-svg.a-pushup .fore { transform-origin: 94px 124px; animation: puFore 2.2s ease-in-out infinite; }
+@keyframes puDrop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(10px); } }
+@keyframes puTorso { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-5deg); } }
+@keyframes puFore { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-27deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-svg * { animation: none !important; }
+  .anim-live { opacity: 1; }
+}

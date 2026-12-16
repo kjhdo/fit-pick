@@ -172,15 +172,15 @@
   /* 어깨 보호 ON이면 SHOULDER_WARM(3분) + 기본 웜업(7분), OFF면 기본 + opt(3분) = 둘 다 10분 */
   function warmSteps(goal, place, shoulder) {
     const w = (WARMUP[goal] && WARMUP[goal][place]) || WARMUP.lower.gym;
-    const base = w.base.map(x => ({ n: x.n, h: x.h, m: x.m, sh: false }));
+    const base = w.base.map(x => ({ n: x.n, h: x.h, m: x.m, anim: x.anim, sh: false }));
     if (shoulder) {
-      return SHOULDER_WARM.map(x => ({ n: x.n, h: x.h, m: x.m, sh: true })).concat(base);
+      return SHOULDER_WARM.map(x => ({ n: x.n, h: x.h, m: x.m, anim: x.anim, sh: true })).concat(base);
     }
-    return base.concat(w.opt.map(x => ({ n: x.n, h: x.h, m: x.m, sh: false })));
+    return base.concat(w.opt.map(x => ({ n: x.n, h: x.h, m: x.m, anim: x.anim, sh: false })));
   }
   function coolSteps(goal, place) {
     const c = (COOLDOWN[goal] && COOLDOWN[goal][place]) || COOLDOWN.lower.gym;
-    return c.map(x => ({ n: x.n, h: x.h, m: x.m }));
+    return c.map(x => ({ n: x.n, h: x.h, m: x.m, anim: x.anim }));
   }
 
   /* 라이브러리 운동 → 기본 세트·횟수·무게 (어깨 보호 모드 강도 조정 포함) */
@@ -444,8 +444,14 @@
       </div>`;
     }).join("");
 
-    const stepList = arr => `<ul class="stretch-list">${arr.map(x =>
-      `<li><span class="nm"><b>${x.n}</b><span class="how">${x.h}</span></span><span class="m">${minTxt(x.m)}</span></li>`).join("")}</ul>`;
+    const stepList = arr => `<ul class="stretch-list">${arr.map(x => {
+      const key = x.anim || animKeyFor(x.n) || "walk";
+      return `<li><button class="stretch-row" data-anim="${key}" data-name="${encodeURIComponent(x.n)}" data-how="${encodeURIComponent(x.h)}" aria-label="${x.n} 동작 애니메이션 보기">
+        <span class="nm"><b>${x.n}</b><span class="how">${x.h}</span></span>
+        <span class="m">${minTxt(x.m)}</span>
+        <span class="guide">🎬 동작</span>
+      </button></li>`;
+    }).join("")}</ul>`;
     const shSteps = (r.warm || []).filter(x => x.sh);
     const baseSteps = (r.warm || []).filter(x => !x.sh);
 
@@ -492,6 +498,10 @@
     }));
     $("#btnStart").addEventListener("click", startWorkout);
     $("#btnRegen").addEventListener("click", () => { S.routine = buildRoutine(true); save(); renderRoutine(); toast("다른 구성을 제안했습니다."); });
+    $$("#routineArea [data-anim]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      openAnimGuide(b.dataset.anim, decodeURIComponent(b.dataset.name || ""), decodeURIComponent(b.dataset.how || ""));
+    }));
     $$("#routineArea [data-exrow]").forEach(row => {
       row.addEventListener("click", () => {
         const it = r.items[+row.dataset.exrow];
@@ -853,6 +863,36 @@
     $$("#libList [data-vid]").forEach(b => b.addEventListener("click", () => openVideo(EXMAP[b.dataset.vid])));
   }
 
+  /* ---------------- 동작 애니메이션 가이드 ----------------
+     웜업·쿨다운 항목을 누르면 anims.js 의 루프 SVG 를 모달로 보여준다.
+     운동 시작 전 미리 보기와 플레이어 단계 카드가 같은 키를 쓴다. */
+  function animCardHTML(key, opts) {
+    const k = ANIM_SVG[key] ? key : "walk";
+    const m = animMeta(k);
+    const o = opts || {};
+    return `<div class="anim-stage${o.big ? " big" : ""}">
+      ${animSVG(k)}
+      <span class="anim-live">● 루프</span>
+      ${o.showMeta === false ? "" : `<div class="anim-cap"><b>${m.label}</b><span>${m.parts}</span></div>`}
+    </div>`;
+  }
+  function openAnimGuide(key, name, how) {
+    const k = ANIM_SVG[key] ? key : "walk";
+    const m = animMeta(k);
+    $("#animTitle").textContent = name || m.label || "동작 가이드";
+    $("#animBody").innerHTML = `${animCardHTML(k, { big: true, showMeta: false })}
+      <div class="anim-tags">
+        <span class="big-badge lime">${m.label}</span>
+        <span class="big-badge">${m.parts}</span>
+      </div>
+      <p class="stretch-how">${how || ""}</p>
+      <p class="stretch-sub">라임색으로 빛나는 부위가 이 동작이 겨냥하는 곳입니다. 애니메이션과 같은 속도로 천천히 따라 해 보세요.</p>`;
+    $("#animModal").classList.remove("hidden");
+  }
+  function closeAnimGuide() {
+    $("#animModal").classList.add("hidden");
+  }
+
   /* ---------------- video modal ---------------- */
   let currentVideoId = null;
   function openVideo(ex) {
@@ -903,7 +943,7 @@
       }))
     };
   }
-  function stretchStep(s, kind) { return { kind, name: s.n, how: s.h, min: s.m, done: false }; }
+  function stretchStep(s, kind) { return { kind, name: s.n, how: s.h, min: s.m, anim: s.anim || animKeyFor(s.n), done: false }; }
 
   function startWorkout() {
     if (!S.routine) return;
@@ -943,7 +983,7 @@
         goal: S.routine ? S.routine.goal : S.goal,
         place: S.routine ? S.routine.place : S.place,
         ex: P.ex.map(e => ({
-          kind: e.kind, id: e.id, name: e.name, how: e.how, min: e.min,
+          kind: e.kind, id: e.id, name: e.name, how: e.how, min: e.min, anim: e.anim,
           done: !!e.done, sets: e.sets
         }))
       }));
@@ -970,7 +1010,7 @@
     P.finished = false;
     P.ex = s.ex.map(e => {
       if (e.kind && e.kind !== "main") {
-        return { kind: e.kind, name: e.name, how: e.how, min: e.min, done: !!e.done };
+        return { kind: e.kind, name: e.name, how: e.how, min: e.min, anim: e.anim || animKeyFor(e.name), done: !!e.done };
       }
       const ex = EXMAP[e.id];
       if (!ex) return null;
@@ -1131,10 +1171,12 @@
       return `<i class="${complete ? "done" : i === P.idx ? "cur" : ""}"></i>`;
     }).join("");
     $("#playerBody").innerHTML = `
+      ${animCardHTML(cur.anim || animKeyFor(cur.name), { big: true, showMeta: false })}
       <div class="player-ex-name">${cur.name}</div>
       <div class="player-ex-meta">
         ${badge}
         <span class="big-badge">약 ${minTxt(cur.min)}</span>
+        <span class="big-badge">${animMeta(cur.anim || animKeyFor(cur.name)).parts}</span>
         ${kind === "shoulder" ? '<span class="big-badge amber">통증 없는 범위까지</span>' : ""}
       </div>
       <div class="tips">
@@ -1740,6 +1782,8 @@
       if (e.target && e.target.id === "swapSearch") { SW.q = e.target.value; renderSwapFull(); }
     });
     $("#videoModal").addEventListener("click", e => { if (e.target.id === "videoModal") closeVideo(); });
+    $("#btnAnimClose").addEventListener("click", closeAnimGuide);
+    $("#animModal").addEventListener("click", e => { if (e.target.id === "animModal") closeAnimGuide(); });
     $("#inbodyModal").addEventListener("click", e => { if (e.target.id === "inbodyModal") $("#inbodyModal").classList.add("hidden"); });
     $("#btnPlayerClose").addEventListener("click", () => {
       if (P.finished) { closePlayer(); return; }
@@ -1776,6 +1820,7 @@
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         if (!$("#swapModal").classList.contains("hidden")) closeSwap();
+        else if (!$("#animModal").classList.contains("hidden")) closeAnimGuide();
         else if (!$("#videoModal").classList.contains("hidden")) closeVideo();
         else if (!$("#inbodyModal").classList.contains("hidden")) $("#inbodyModal").classList.add("hidden");
       }
