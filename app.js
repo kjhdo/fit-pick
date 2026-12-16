@@ -614,6 +614,8 @@
     const GL = (PD && Array.isArray(PD.garmin)) ? PD.garmin : [];
     const gc = $("#garminCount");
     if (gc) gc.textContent = GL.length ? `${GL.length}건` : "";
+    const gn = $("#garminNote");
+    if (gn) gn.textContent = GL.length ? "connect.garmin.com 활동 목록 기준. 거리·페이스·심박은 가민 원본 값입니다." : "";
     $("#garminList").innerHTML = GL.length ? GL.map(g => {
       const isRun = String(g.type).toLowerCase().indexOf("run") >= 0;
       const title = g.name || (isRun ? `${g.dist}km 러닝` : `근력 ${g.sets}세트`);
