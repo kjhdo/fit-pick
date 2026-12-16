@@ -35,10 +35,13 @@
   // 저장된 루틴 검증 — 사라진 종목 ID나 손상된 값이 있으면 버린다
   if (saved.routine && Array.isArray(saved.routine.items)) {
     saved.routine.items = saved.routine.items.filter(it => it && EXMAP[it.id]);
-    if (!saved.routine.items.length || !TEMPLATES[saved.routine.goal]) saved.routine = null;
+    const r = saved.routine;
+    const blocks = Array.isArray(r.warm) && r.warm.length && Array.isArray(r.cool) && r.cool.length;
+    if (!r.items.length || !TEMPLATES[r.goal] || !blocks) saved.routine = null;
   } else {
     saved.routine = null;
   }
+  const plainObj = o => (o && typeof o === "object" && !Array.isArray(o) ? o : {});
   const S = {
     place: saved.place === "home" ? "home" : "gym",
     goal: GOALS.some(g => g.id === saved.goal) ? saved.goal : "lower",
@@ -49,6 +52,9 @@
     routine: saved.routine,
     rot: Number.isFinite(saved.rot) ? saved.rot : 0,
     metric: ["w", "m", "f"].includes(saved.metric) ? saved.metric : "w",
+    records: plainObj(saved.records),          // 운동 ID별 직전 기록(점짐적 과부하)
+    prefs: plainObj(saved.prefs),              // 교체로 고른/뺀 종목 선호 점수
+    recentSessions: Array.isArray(saved.recentSessions) ? saved.recentSessions.filter(x => x && typeof x.d === "string" && Array.isArray(x.ids)) : [],
     libPart: "all",
     libPlace: "all",
     libQuery: ""
@@ -57,7 +63,8 @@
     try {
       localStorage.setItem(KEY, JSON.stringify({
         place: S.place, goal: S.goal, minutes: S.minutes, shoulder: S.shoulder,
-        inbodyExtra: S.inbodyExtra, logs: S.logs, routine: S.routine, rot: S.rot, metric: S.metric
+        inbodyExtra: S.inbodyExtra, logs: S.logs, routine: S.routine, rot: S.rot, metric: S.metric,
+        records: S.records, prefs: S.prefs, recentSessions: S.recentSessions
       }));
     } catch (e) { /* storage full or blocked */ }
   }
@@ -127,17 +134,17 @@
   }
 
   /* ---------------- routine building ---------------- */
-  function exMinutes(ex, sets) {
+  function exMinutes(ex, sets, repsOverride) {
     if (ex.type === "cardio") {
-      const m = parseInt(String(ex.reps), 10) || 15;
+      const m = parseInt(String(repsOverride != null ? repsOverride : ex.reps), 10) || 15;
       return m;
     }
     const rest = ex.rest || 60;
     if (ex.type === "time") {
-      const sec = parseInt(String(ex.reps), 10) || 40;
+      const sec = parseInt(String(repsOverride != null ? repsOverride : ex.reps), 10) || 40;
       return sets * (sec + rest) / 60;
     }
-    const reps = parseInt(String(ex.reps), 10) || 10;
+    const reps = parseInt(String(repsOverride != null ? repsOverride : ex.reps), 10) || 10;
     return sets * (reps * 3 + rest) / 60;
   }
   function metOf(ex) {
@@ -150,9 +157,118 @@
     for (const it of list) {
       const ex = EXMAP[it.id];
       if (!ex) continue;
-      k += metOf(ex) * 3.5 * bodyW() / 200 * exMinutes(ex, it.sets);
+      k += metOf(ex) * 3.5 * bodyW() / 200 * exMinutes(ex, it.sets, it.reps);
     }
     return Math.round(k);
+  }
+
+  /* ---------------- 웜업·쿨다운 블록 ---------------- */
+  function sumMin(arr) { return arr.reduce((a, x) => a + (+x.m || 0), 0); }
+  function minTxt(m) {
+    const v = +m || 0;
+    if (v >= 1) return `${Number.isInteger(v) ? v : v.toFixed(1)}분`;
+    return `${Math.round(v * 60)}초`;
+  }
+  /* 어깨 보호 ON이면 SHOULDER_WARM(3분) + 기본 웜업(7분), OFF면 기본 + opt(3분) = 둘 다 10분 */
+  function warmSteps(goal, place, shoulder) {
+    const w = (WARMUP[goal] && WARMUP[goal][place]) || WARMUP.lower.gym;
+    const base = w.base.map(x => ({ n: x.n, h: x.h, m: x.m, sh: false }));
+    if (shoulder) {
+      return SHOULDER_WARM.map(x => ({ n: x.n, h: x.h, m: x.m, sh: true })).concat(base);
+    }
+    return base.concat(w.opt.map(x => ({ n: x.n, h: x.h, m: x.m, sh: false })));
+  }
+  function coolSteps(goal, place) {
+    const c = (COOLDOWN[goal] && COOLDOWN[goal][place]) || COOLDOWN.lower.gym;
+    return c.map(x => ({ n: x.n, h: x.h, m: x.m }));
+  }
+
+  /* 라이브러리 운동 → 기본 세트·횟수·무게 (어깨 보호 모드 강도 조정 포함) */
+  function baseItem(ex, place, shoulder) {
+    let sets = ex.sets;
+    let reps = ex.reps;
+    let weight = ex.w[place] || 0;
+    if (shoulder && ex.shoulder === "care") {
+      // 어깨에 부담 가는 동작은 무게·세트·횟수를 함께 낮춘다 (맨몸도 강도 감소)
+      if (weight > 0) weight = Math.max(2.5, Math.round(weight * 0.8 / 2.5) * 2.5);
+      if (sets >= 3) sets -= 1;
+      const rn = parseInt(String(reps), 10);
+      if (rn) reps = Math.max(4, Math.round(rn * 0.8));
+    }
+    return { sets, reps, weight };
+  }
+
+  /* 2024 Fitness 시트 최고치(있는 항목만) — 직전 기록이 없을 때 참고 배지 */
+  function sheetRef(ex) {
+    const F = PD && PD.fitness2024;
+    if (!F) return "";
+    if (ex.id === "pushup" && F.pushMax) return `2024 시트 푸시업 최고 ${F.pushMax}회`;
+    if ((ex.id === "bodyweight-squat" || ex.id === "squat") && F.squatMax) return `2024 시트 스쿼트 최고 ${F.squatMax}회`;
+    if ((ex.id === "pull-up" || ex.id === "hanging-knee") && F.hangMax) return `2024 시트 행잉 최고 ${F.hangMax}회`;
+    return "";
+  }
+
+  /* 직전 기록 기반 점증적 과부하 제안 */
+  function loadPlan(ex, place, shoulder) {
+    const base = baseItem(ex, place, shoulder);
+    const rec = S.records[ex.id];
+    if (!rec || !rec.last) {
+      const ref = sheetRef(ex);
+      return { ...base, note: ref ? `참고 · ${ref}` : "", tone: ref ? "ref" : "" };
+    }
+    const lastTxt = rec.weight > 0 ? `${rec.weight}kg` : (ex.type === "cardio" ? `${rec.reps || ""}분` : "맨몸");
+    if (ex.type !== "cardio" && rec.weight > 0) base.weight = rec.weight;  // 기본값 대신 직전 무게
+    if (shoulder && ex.shoulder === "care") {
+      return { ...base, note: `🛡️ 보호 모드 · 직전 ${lastTxt} 유지`, tone: "hold" };
+    }
+    if (rec.backfilled) {
+      return { ...base, note: `기록 · 직전 ${lastTxt} × ${rec.reps || "-"} → 같은 무게로`, tone: "hold" };
+    }
+    if (!rec.allCompleted) {
+      return { ...base, note: `직전 ${lastTxt} · 세트 미완주 → 같은 무게로`, tone: "hold" };
+    }
+    if (ex.type === "cardio") {
+      return { ...base, note: `직전 ${lastTxt} 완료 → 같은 강도 유지`, tone: "hold" };
+    }
+    if (base.weight > 0) {
+      const step = ex.part === "legs" ? (base.weight >= 40 ? 5 : 2.5)
+        : (String(ex.equip).indexOf("덤벨") >= 0 ? 2 : 2.5);
+      const nw = Math.round((base.weight + step) / 2.5) * 2.5;
+      return {
+        ...base, weight: nw, tone: "up",
+        note: `📈 직전 ${base.weight}kg×${rec.reps || "-"} 완수 → ${nw}kg 추천`
+      };
+    }
+    if (ex.type === "time") {
+      const sec = parseInt(String(base.reps), 10) || 30;
+      return { ...base, reps: `${sec + 5}초`, tone: "up", note: `📈 직전 ${rec.reps || sec}초 완수 → ${sec + 5}초 추천` };
+    }
+    const rn = parseInt(String(base.reps), 10) || 10;
+    return { ...base, reps: rn + 2, tone: "up", note: `📈 직전 ${rec.reps || rn}회 완수 → ${rn + 2}회 추천` };
+  }
+
+  /* 루틴 항목 생성 — 직전 무게·횟수(점증 제안 포함)를 입힌다 */
+  function makeItem(ex, place, shoulder) {
+    const p = loadPlan(ex, place, shoulder);
+    return { id: ex.id, sets: p.sets, reps: p.reps, weight: p.weight, type: ex.type, note: p.note, tone: p.tone };
+  }
+
+  /* 종목 점수 — 최근 1~2회 한 종목은 뒤로, 교체로 고른 종목은 앞으로 */
+  function rankPool(pool) {
+    const recent = new Set();
+    S.recentSessions.slice(0, 2).forEach(s => (s.ids || []).forEach(id => recent.add(id)));
+    // 지난 세션의 첫(메인) 종목은 이어서 증량 추적, 나머지는 로테이션으로 뒤로
+    const keep = (S.recentSessions[0] && S.recentSessions[0].ids && S.recentSessions[0].ids[0]) || null;
+    return pool
+      .map((id, i) => {
+        let score = (pool.length - i) * 2;
+        if (recent.has(id) && id !== keep) score -= 60;
+        if (id === keep) score += 40;
+        score += (S.prefs[id] || 0) * 25;
+        return { id, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .map(x => x.id);
   }
 
   function buildRoutine(rotate) {
@@ -160,38 +276,51 @@
     if (S.shoulder) pool = pool.filter(id => !EXMAP[id] || EXMAP[id].shoulder !== "avoid");
     if (rotate && pool.length > 3) S.rot = (S.rot + 1) % pool.length;
     if (S.rot) pool = pool.slice(S.rot).concat(pool.slice(0, S.rot));
-    // 고른 시간에 맞춰 종목 수를 계산 (워밍업·정리 10분 제외, 최소 3종목)
-    const budget = Math.max(15, S.minutes - 10);
-    let acc = 0, count = 0;
+    pool = rankPool(pool);
+    const warm = warmSteps(S.goal, S.place, S.shoulder);
+    const cool = coolSteps(S.goal, S.place);
+    const warmMin = sumMin(warm), coolMin = sumMin(cool);
+    // 고른 시간은 웜업·쿨다운을 포함한 총 시간 — 본 운동 예산 = 총 − 준비·정리
+    const budget = Math.max(8, S.minutes - (warmMin + coolMin));
+    const picked = [];
+    let acc = 0, cardioPicked = false;
     for (const id of pool) {
       const ex = EXMAP[id];
       if (!ex) continue;
-      const d = exMinutes(ex, ex.sets);
-      if (count >= 3 && acc + d > budget) break;
-      acc += d; count++;
-    }
-    const picked = pool.slice(0, count).map(id => EXMAP[id]).filter(Boolean);
-    const items = picked.map(ex => {
-      let sets = ex.sets;
+      let d = exMinutes(ex, ex.sets);
       let reps = ex.reps;
-      let weight = ex.w[S.place] || 0;
-      if (S.shoulder && ex.shoulder === "care") {
-        // 어깨에 부담 가는 동작은 무게·세트·횟수를 함께 낮춘다 (맨몸도 강도 감소)
-        if (weight > 0) weight = Math.max(2.5, Math.round(weight * 0.8 / 2.5) * 2.5);
-        if (sets >= 3) sets -= 1;
-        const rn = parseInt(String(reps), 10);
-        if (rn) reps = Math.max(4, Math.round(rn * 0.8));
+      if (ex.type === "cardio") {
+        if (cardioPicked) continue;                       // 유산소는 한 종목만
+        const remain = budget - acc;
+        if (remain < 8 && picked.length >= 2) continue;    // 자리가 없으면 유산소 생략
+        const cap = Math.max(8, Math.round(budget * 0.5)); // 코어·근력 자리를 남긴다
+        const alloc = Math.min(cap, Math.max(8, Math.round(remain)));
+        if (alloc < d) { d = alloc; reps = `${d}분`; }
+        cardioPicked = true;
+      } else if (acc + d > budget && picked.length) {
+        const slack = picked.length === 1 && budget >= 12 && d - (budget - acc) <= 4;
+        if (!slack) break;
       }
-      return { id: ex.id, sets, reps, weight, type: ex.type };
+      picked.push({ ex, reps });
+      acc += d;
+      if (acc >= budget) break;
+    }
+    const items = picked.map(p => {
+      const it = makeItem(p.ex, S.place, S.shoulder);
+      if (p.reps !== p.ex.reps) it.reps = p.reps;   // 카디오는 예산에 맞춘 시간으로
+      return it;
     });
-    return { goal: S.goal, place: S.place, minutes: S.minutes, shoulder: S.shoulder, items, created: Date.now() };
+    return {
+      goal: S.goal, place: S.place, minutes: S.minutes, shoulder: S.shoulder,
+      warm, cool, warmMin, coolMin, items, created: Date.now()
+    };
   }
 
   function routineMinutes(r) {
-    let m = 5 + 5; // 워밍업 + 정리
+    let m = (+r.warmMin || 0) + (+r.coolMin || 0);
     for (const it of r.items) {
       const ex = EXMAP[it.id];
-      if (ex) m += exMinutes(ex, it.sets);
+      if (ex) m += exMinutes(ex, it.sets, it.reps);
     }
     return Math.round(m);
   }
@@ -286,15 +415,18 @@
       </div>`;
       return;
     }
-    const g = GOALS.find(x => x.id === r.goal);
+    const g = GOALS.find(x => x.id === r.goal) || GOALS[0];
     const totalMin = routineMinutes(r);
-    const kcal = estKcal(r.items);
+    const warmMin = Math.round(r.warmMin || 0);
+    const coolMin = Math.round(r.coolMin || 0);
+    const mainMin = Math.max(1, totalMin - warmMin - coolMin);
+    const kcal = estKcal(r.items) + Math.round(2.8 * 3.5 * bodyW() / 200 * (warmMin + coolMin));
     const rows = r.items.map((it, i) => {
       const ex = EXMAP[it.id];
       if (!ex) return "";
       const repsTxt = ex.type === "cardio" ? String(it.reps)
-        : ex.type === "time" ? `${it.reps}`
-        : `${it.reps}회`;
+        : ex.type === "time" ? (/초$/.test(String(it.reps)) ? String(it.reps) : `${it.reps}초`)
+          : `${it.reps}회`;
       const weightTxt = it.weight > 0 ? `<span class="kg">${it.weight}kg</span>` : (ex.type === "cardio" ? "" : "맨몸");
       return `<div class="ex-row" data-exrow="${i}">
         <div class="ex-num">${i + 1}</div>
@@ -304,31 +436,59 @@
             <span>${ex.target}</span>
             ${badgeFor(ex)}
           </div>
+          ${it.note ? `<div class="ex-load ${it.tone || "ref"}">${it.note}</div>` : ""}
         </div>
         <div class="ex-right">${it.sets}세트 × ${repsTxt}<br>${weightTxt}</div>
+        <button class="ex-swap" data-swap="${i}" aria-label="${ex.name} 교체" title="다른 운동으로 교체">🔄</button>
       </div>`;
     }).join("");
+
+    const stepList = arr => `<ul class="stretch-list">${arr.map(x =>
+      `<li><span class="nm"><b>${x.n}</b><span class="how">${x.h}</span></span><span class="m">${minTxt(x.m)}</span></li>`).join("")}</ul>`;
+    const shSteps = (r.warm || []).filter(x => x.sh);
+    const baseSteps = (r.warm || []).filter(x => !x.sh);
 
     area.innerHTML = `<div class="card">
       <div class="routine-head">
         <div>
           <h3 class="routine-title">${g.icon} ${g.label} 루틴</h3>
-          <div class="routine-meta">${placeLabel(r.place)} · ${r.items.length}종목 · 약 ${totalMin}분 · 예상 ${fmt(kcal)}kcal</div>
+          <div class="routine-meta">${placeLabel(r.place)} · 본 운동 ${r.items.length}종목 · 약 ${totalMin}분 · 예상 ${fmt(kcal)}kcal</div>
+          <div class="routine-meta">웜업 ${warmMin}분 + 본 운동 ${mainMin}분 + 쿨다운 ${coolMin}분</div>
         </div>
         <span class="badge ${r.shoulder ? "lime" : "amber"}">${r.shoulder ? "🛡️ 보호 ON" : "보호 OFF"}</span>
       </div>
-      <div class="routine-why">${g.why}${r.shoulder ? " 어깨 보호 모드로 주의 동작은 무게·세트를 낮춰 구성했습니다." : ""}</div>
-      <div class="warmup">
-        <b>워밍업 5분</b>
-        <ul>${WARMUP[r.goal].map(w => `<li>${w}</li>`).join("")}</ul>
+      <div class="routine-why">${g.why}${r.shoulder ? " 어깨 보호 모드로 주의 동작은 무게·세트를 낮추고 웜업 맨 앞에 어깨 스트레칭을 넣었습니다." : ""}</div>
+
+      <div class="block">
+        <div class="block-head"><b>🔥 웜업 ${warmMin}분</b><span class="tag">관절 가동 · 동적 스트레칭</span></div>
+        ${shSteps.length ? `<div class="subblock shoulder">
+          <div class="sub-head">🛡️ 어깨 스트레칭 · 견갑 안정화 ${minTxt(sumMin(shSteps))}<span>보호 모드 자동 삽입</span></div>
+          ${stepList(shSteps)}
+        </div>` : ""}
+        <div class="sub-head">${shSteps.length ? `기본 웜업 ${minTxt(sumMin(baseSteps))}` : "동적 웜업 10분"}</div>
+        ${stepList(baseSteps)}
       </div>
+
+      <div class="block-label">💪 본 운동 ${mainMin}분 · ${r.items.length}종목<span class="hint">🔄 로 종목 교체</span></div>
       <div class="ex-list">${rows}</div>
-      <div class="note">마무리: ${COOLDOWN[r.goal]}</div>
+
+      <div class="block cool">
+        <div class="block-head"><b>🧘 쿨다운 스트레칭 ${coolMin}분</b><span class="tag">타깃 부위 정적 스트레칭</span></div>
+        ${stepList(r.cool || [])}
+        <div class="cool-note">30~45초 유지 × 2세트 · 통증이 아니라 ‘당김’까지만, 호흡하며</div>
+      </div>
+
+      <div class="note">📈 직전 기록이 있는 종목은 그 무게에서 이어서 시작하고, 세트를 모두 채웠다면 다음 루틴에서 증량을 제안합니다. 최근 1~2회 한 다른 종목은 로테이션을 위해 뒤로 밀립니다.</div>
+
       <div style="margin-top:14px;display:flex;gap:8px">
         <button class="btn btn-primary" style="flex:1" id="btnStart">▶ 운동 시작</button>
         <button class="btn btn-ghost" id="btnRegen" aria-label="다시 생성">↻</button>
       </div>
     </div>`;
+    $$("#routineArea [data-swap]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      openSwap(+b.dataset.swap, "routine");
+    }));
     $("#btnStart").addEventListener("click", startWorkout);
     $("#btnRegen").addEventListener("click", () => { S.routine = buildRoutine(true); save(); renderRoutine(); toast("다른 구성을 제안했습니다."); });
     $$("#routineArea [data-exrow]").forEach(row => {
@@ -725,28 +885,37 @@
     restT: null, restLeft: 0, restTotal: 0, restRunning: false, saved: false, finished: false
   };
 
+  /* 루틴 항목 → 플레이어 단계 */
+  function mainStep(it, place) {
+    const ex = EXMAP[it.id];
+    if (!ex) return null;
+    const repsNum = parseInt(String(it.reps), 10) || 0;
+    return {
+      kind: "main", id: it.id, name: ex.name, type: ex.type, rest: ex.rest, shoulder: ex.shoulder,
+      part: ex.part, equip: ex.equip, target: ex.target, tips: ex.tips, yt: ex.yt, ytCh: ex.ytCh, ytTitle: ex.ytTitle,
+      note: it.note || "", tone: it.tone || "",
+      isTime: ex.type === "time", isCardio: ex.type === "cardio",
+      sets: Array.from({ length: it.sets }, () => ({
+        w: it.weight > 0 ? it.weight : "",
+        r: repsNum || "",
+        done: false
+      }))
+    };
+  }
+  function stretchStep(s, kind) { return { kind, name: s.n, how: s.h, min: s.m, done: false }; }
+
   function startWorkout() {
     if (!S.routine) return;
+    const r = S.routine;
     P.active = true;
     P.idx = 0;
     P.saved = false;
     P.finished = false;
     P.startedAt = Date.now();
-    P.ex = S.routine.items.map(it => {
-      const ex = EXMAP[it.id];
-      if (!ex) return null;
-      const repsNum = parseInt(String(it.reps), 10) || 0;
-      return {
-        id: it.id, name: ex.name, type: ex.type, rest: ex.rest, shoulder: ex.shoulder,
-        part: ex.part, equip: ex.equip, target: ex.target, tips: ex.tips, yt: ex.yt, ytCh: ex.ytCh, ytTitle: ex.ytTitle,
-        isTime: ex.type === "time", isCardio: ex.type === "cardio",
-        sets: Array.from({ length: it.sets }, () => ({
-          w: it.weight > 0 ? it.weight : "",
-          r: repsNum || "",
-          done: false
-        }))
-      };
-    }).filter(Boolean);
+    P.ex = []
+      .concat((r.warm || []).map(s => stretchStep(s, s.sh ? "shoulder" : "warm")))
+      .concat(r.items.map(it => mainStep(it, r.place)).filter(Boolean))
+      .concat((r.cool || []).map(s => stretchStep(s, "cool")));
     openPlayer();
   }
 
@@ -772,19 +941,23 @@
         at: Date.now(), idx: P.idx, startedAt: P.startedAt,
         goal: S.routine ? S.routine.goal : S.goal,
         place: S.routine ? S.routine.place : S.place,
-        ex: P.ex.map(e => ({ id: e.id, sets: e.sets }))
+        ex: P.ex.map(e => ({
+          kind: e.kind, id: e.id, name: e.name, how: e.how, min: e.min,
+          done: !!e.done, sets: e.sets
+        }))
       }));
     } catch (e) { /* ignore */ }
   }
   function clearSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
   }
+  function stepDone(e) { return e.sets ? e.sets.some(x => x.done) : !!e.done; }
   function readSession() {
     try {
       const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
       if (!s || !Array.isArray(s.ex) || !s.ex.length) return null;
       if (Date.now() - s.at > 8 * 3600 * 1000) { clearSession(); return null; }
-      if (!s.ex.some(e => e.sets.some(x => x.done))) return null;
+      if (!s.ex.some(stepDone)) return null;
       return s;
     } catch (e) { return null; }
   }
@@ -795,14 +968,13 @@
     P.saved = false;
     P.finished = false;
     P.ex = s.ex.map(e => {
+      if (e.kind && e.kind !== "main") {
+        return { kind: e.kind, name: e.name, how: e.how, min: e.min, done: !!e.done };
+      }
       const ex = EXMAP[e.id];
       if (!ex) return null;
-      return {
-        id: e.id, name: ex.name, type: ex.type, rest: ex.rest, shoulder: ex.shoulder,
-        part: ex.part, equip: ex.equip, target: ex.target, tips: ex.tips, yt: ex.yt, ytCh: ex.ytCh, ytTitle: ex.ytTitle,
-        isTime: ex.type === "time", isCardio: ex.type === "cardio",
-        sets: e.sets.map(x => ({ w: x.w, r: x.r, done: !!x.done }))
-      };
+      const base = mainStep({ id: e.id, sets: (e.sets || []).length || ex.sets, reps: ex.reps, weight: 0 }, s.place);
+      return { ...base, sets: (e.sets || []).map(x => ({ w: x.w, r: x.r, done: !!x.done })) };
     }).filter(Boolean);
     if (!P.ex.length) { P.active = false; clearSession(); return; }
     $("#resumeArea").innerHTML = "";
@@ -814,13 +986,13 @@
     if (!area) return;
     const s = readSession();
     if (!s) { area.innerHTML = ""; return; }
-    const done = s.ex.reduce((a, e) => a + e.sets.filter(x => x.done).length, 0);
-    const total = s.ex.reduce((a, e) => a + e.sets.length, 0);
+    const done = s.ex.reduce((a, e) => a + (e.sets ? e.sets.filter(x => x.done).length : (e.done ? 1 : 0)), 0);
+    const total = s.ex.reduce((a, e) => a + (e.sets ? e.sets.length : 1), 0);
     area.innerHTML = `<div class="card tight" style="border-color:rgba(204,249,74,.35);background:rgba(204,249,74,.06)">
       <div class="switch-row">
         <div class="txt">
           <b>⏸ 진행 중인 운동이 있습니다</b>
-          <span>${goalLabel(s.goal)} · ${done}/${total}세트 완료</span>
+          <span>${goalLabel(s.goal)} · ${done}/${total} 완료</span>
         </div>
       </div>
       <div class="row-2" style="margin-top:10px">
@@ -832,16 +1004,27 @@
     $("#btnDropSession").addEventListener("click", () => { clearSession(); renderResumeCard(); toast("진행 중이던 운동을 정리했습니다."); });
   }
 
-  function totalSets() { return P.ex.reduce((a, e) => a + e.sets.length, 0); }
-  function doneSets() { return P.ex.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0); }
+  /* 본 운동 세트 기준 */
+  function isMain(e) { return (e.kind || "main") === "main"; }
+  function totalSets() { return P.ex.filter(isMain).reduce((a, e) => a + e.sets.length, 0); }
+  function doneSets() { return P.ex.filter(isMain).reduce((a, e) => a + e.sets.filter(s => s.done).length, 0); }
+  /* 웜업·쿨다운 단계까지 포함한 진행도 */
+  function totalUnits() { return P.ex.reduce((a, e) => a + (isMain(e) ? e.sets.length : 1), 0); }
+  function doneUnits() { return P.ex.reduce((a, e) => a + (isMain(e) ? e.sets.filter(s => s.done).length : (e.done ? 1 : 0)), 0); }
+  const BLOCK_LABEL = { warm: "웜업", shoulder: "어깨 준비", main: "본 운동", cool: "쿨다운" };
+  function stepLabel() {
+    const kind = P.ex[P.idx].kind || "main";
+    const idxs = P.ex.map((e, i) => ((e.kind || "main") === kind ? i : -1)).filter(i => i >= 0);
+    return `${kind === "shoulder" ? "🛡️ " : ""}${BLOCK_LABEL[kind]} ${idxs.indexOf(P.idx) + 1} / ${idxs.length}`;
+  }
 
   function renderPlayer() {
     if (P.finished) { renderSummary(); return; }
     const cur = P.ex[P.idx];
-    const total = P.ex.length;
-    const allSets = totalSets(), done = doneSets();
-    $("#pStep").textContent = `운동 ${P.idx + 1} / ${total}`;
-    $("#pBar").style.width = `${(allSets ? done / allSets : 0) * 100}%`;
+    const units = totalUnits(), doneU = doneUnits();
+    $("#pStep").textContent = stepLabel();
+    $("#pBar").style.width = `${(units ? doneU / units : 0) * 100}%`;
+    if (!isMain(cur)) { renderStretchPlayer(cur); return; }
 
     const badgeShoulder = cur.shoulder === "safe"
       ? '<span class="big-badge lime">🛡️ 어깨 안전</span>'
@@ -872,7 +1055,7 @@
     }
 
     const dots = P.ex.map((e, i) => {
-      const complete = e.sets.every(s => s.done);
+      const complete = isMain(e) ? e.sets.every(s => s.done) : !!e.done;
       return `<i class="${complete ? "done" : i === P.idx ? "cur" : ""}"></i>`;
     }).join("");
 
@@ -884,7 +1067,9 @@
         <span class="big-badge">${cur.equip}</span>
         <span class="big-badge">휴식 ${cur.rest}s</span>
         ${badgeShoulder}
+        <button class="big-badge swap-inline" id="btnSwapCurrent">🔄 교체</button>
       </div>
+      ${cur.note ? `<div class="player-load ${cur.tone || "ref"}">${cur.note}</div>` : ""}
       <div class="tips">
         <h4>자세 포인트</h4>
         <ol>${cur.tips.map(t => `<li>${t}</li>`).join("")}</ol>
@@ -915,6 +1100,12 @@
     $$("#playerBody [data-check]").forEach(btn => {
       btn.addEventListener("click", () => toggleSet(+btn.dataset.check));
     });
+    const swapBtn = $("#btnSwapCurrent");
+    if (swapBtn) swapBtn.addEventListener("click", () => {
+      const slot = S.routine ? S.routine.items.findIndex(it => it.id === cur.id) : -1;
+      if (slot < 0) { toast("이 종목은 루틴에 없어 교체할 수 없습니다."); return; }
+      openSwap(slot, "player");
+    });
     $("#btnPrev").addEventListener("click", () => { if (P.idx > 0) { stopRest(false); P.idx--; renderPlayer(); } });
     $("#btnNext").addEventListener("click", () => {
       stopRest(false);
@@ -925,6 +1116,66 @@
       if (doneSets() === 0 && !confirm("아직 완료한 세트가 없습니다. 그래도 종료할까요?")) return;
       finishWorkout();
     });
+  }
+
+  /* 웜업·쿨다운 단계 화면 */
+  function renderStretchPlayer(cur) {
+    const kind = cur.kind || "warm";
+    const badge = kind === "shoulder"
+      ? '<span class="big-badge lime">🛡️ 어깨 보호 준비</span>'
+      : kind === "warm" ? '<span class="big-badge lime">🔥 웜업</span>'
+        : '<span class="big-badge cyan">🧘 쿨다운</span>';
+    const dots = P.ex.map((e, i) => {
+      const complete = isMain(e) ? e.sets.every(s => s.done) : !!e.done;
+      return `<i class="${complete ? "done" : i === P.idx ? "cur" : ""}"></i>`;
+    }).join("");
+    $("#playerBody").innerHTML = `
+      <div class="player-ex-name">${cur.name}</div>
+      <div class="player-ex-meta">
+        ${badge}
+        <span class="big-badge">약 ${minTxt(cur.min)}</span>
+        ${kind === "shoulder" ? '<span class="big-badge amber">통증 없는 범위까지</span>' : ""}
+      </div>
+      <div class="tips">
+        <h4>${kind === "cool" ? "정적 스트레칭 · 호흡하며 유지" : "동적 준비 · 반동 없이"}</h4>
+        <p class="stretch-how">${cur.how}</p>
+        <p class="stretch-sub">${kind === "cool"
+          ? "통증이 아니라 ‘당김’이 느껴지는 지점까지만. 숨을 내쉬며 30~45초 유지하세요."
+          : "몸이 데워지는 느낌까지만. 통증이 있으면 범위를 줄이세요."}</p>
+      </div>
+      <div class="dot-nav">${dots}</div>
+      <button class="btn ${cur.done ? "btn-ghost" : "btn-primary"} btn-block" id="btnStepDone">${cur.done ? "✓ 완료됨 (눌러서 취소)" : "완료하고 다음으로"}</button>
+      <div class="player-nav">
+        <button class="btn btn-ghost" id="btnPrev" ${P.idx === 0 ? "disabled" : ""}>← 이전</button>
+        <button class="btn" id="btnNext" style="flex:1.4">${P.idx === P.ex.length - 1 ? "운동 마치기" : "건너뛰고 다음 →"}</button>
+      </div>
+      <button class="btn btn-ghost btn-block" id="btnFinishEarly" style="margin-top:8px">운동 종료하고 요약 보기</button>`;
+    $("#btnStepDone").addEventListener("click", toggleStepDone);
+    $("#btnPrev").addEventListener("click", () => { if (P.idx > 0) { P.idx--; renderPlayer(); } });
+    $("#btnNext").addEventListener("click", () => {
+      if (P.idx === P.ex.length - 1) finishWorkout();
+      else { P.idx++; renderPlayer(); }
+    });
+    $("#btnFinishEarly").addEventListener("click", () => {
+      if (doneUnits() === 0 && !confirm("아직 완료한 단계가 없습니다. 그래도 종료할까요?")) return;
+      finishWorkout();
+    });
+    saveSession();
+  }
+
+  function toggleStepDone() {
+    const cur = P.ex[P.idx];
+    if (cur.done) { cur.done = false; renderPlayer(); saveSession(); return; }
+    cur.done = true;
+    beep(1);
+    const idx = P.idx;
+    renderPlayer();
+    saveSession();
+    setTimeout(() => {
+      if (!P.active || P.finished || P.idx !== idx) return;
+      if (P.idx === P.ex.length - 1) finishWorkout();
+      else { P.idx++; renderPlayer(); }
+    }, 400);
   }
 
   function toggleSet(i) {
@@ -1008,22 +1259,32 @@
     P.finished = true;
     const total = totalSets(), done = doneSets();
     let volume = 0, repsCount = 0, kcal = 0;
-    P.ex.forEach(e => e.sets.forEach(s => {
-      if (!s.done) return;
-      const r = parseInt(String(s.r), 10) || 0;
-      const w = parseFloat(String(s.w)) || 0;
-      repsCount += r;
-      if (!e.isCardio) volume += r * w;
-    }));
-    const minutes = Math.max(1, Math.round((Date.now() - P.startedAt) / 60000));
-    const plannedMin = S.routine.items.reduce((a, it) => a + exMinutes(EXMAP[it.id], it.sets), 0) || 1;
+    const stretch = { warm: { done: 0, total: 0 }, cool: { done: 0, total: 0 } };
     P.ex.forEach(e => {
+      if (!isMain(e)) {
+        const k = e.kind === "cool" ? "cool" : "warm";
+        stretch[k].total++;
+        if (e.done) {
+          stretch[k].done++;
+          kcal += 2.8 * 3.5 * bodyW() / 200 * (+e.min || 0);
+        }
+        return;
+      }
+      e.sets.forEach(s => {
+        if (!s.done) return;
+        const r = parseInt(String(s.r), 10) || 0;
+        const w = parseFloat(String(s.w)) || 0;
+        repsCount += r;
+        if (!e.isCardio) volume += r * w;
+      });
       const ex = EXMAP[e.id];
+      if (!ex) return;
       const planned = exMinutes(ex, e.sets.length);
       const ratio = e.sets.filter(s => s.done).length / e.sets.length;
       kcal += metOf(ex) * 3.5 * bodyW() / 200 * planned * ratio;
     });
     kcal = Math.round(kcal);
+    const minutes = Math.max(1, Math.round((Date.now() - P.startedAt) / 60000));
     const log = {
       id: "log_" + Date.now(),
       date: new Date().toISOString(),
@@ -1032,16 +1293,76 @@
       place: S.routine.place,
       placeLabel: placeLabel(S.routine.place),
       minutes, sets: done, totalSets: total, volume, reps: repsCount, kcal,
-      exercises: P.ex.map(e => ({
+      stretch,
+      exercises: P.ex.filter(isMain).map(e => ({
+        id: e.id,
         name: e.name,
         type: e.type,
         sets: e.sets.filter(s => s.done).map(s => ({ w: s.w || 0, r: s.r || 0 }))
       })).filter(e => e.sets.length)
     };
-    if (done > 0) { S.logs.unshift(log); save(); }
+    if (done > 0) {
+      updateRecords();
+      S.logs.unshift(log);
+      save();
+    }
     clearSession();
     P.lastLog = log;
     renderPlayer();
+  }
+
+  /* ---------------- 종목별 직전 기록 누적 (점진적 과부하) ---------------- */
+  function updateRecords() {
+    const day = todayISO();
+    const ids = [];
+    P.ex.filter(isMain).forEach(e => {
+      const done = e.sets.filter(s => s.done);
+      if (!done.length) return;
+      ids.push(e.id);
+      const prev = S.records[e.id] || {};
+      const rec = Object.assign({}, prev, { last: day, count: (prev.count || 0) + 1 });
+      rec.allCompleted = done.length >= e.sets.length;
+      const rs = done.map(s => parseInt(String(s.r), 10) || 0).filter(n => n > 0);
+      if (e.isCardio) {
+        if (rs.length) rec.reps = rs.reduce((a, b) => a + b, 0);
+        if (rec.best == null) rec.best = 0;
+      } else {
+        const ws = done.map(s => parseFloat(String(s.w)) || 0);
+        const maxW = Math.max(0, ...ws);
+        if (maxW > 0) {
+          rec.weight = maxW;
+          rec.best = Math.max(prev.best || 0, maxW);
+        } else if (rec.weight == null) rec.weight = 0;
+        if (rs.length) rec.reps = Math.round(rs.reduce((a, b) => a + b, 0) / rs.length);
+      }
+      S.records[e.id] = rec;
+    });
+    if (ids.length) {
+      S.recentSessions.unshift({ d: day, ids });
+      S.recentSessions = S.recentSessions.slice(0, 3);
+    }
+  }
+
+  /* 기존 완료 기록(로그)에서 직전 기록을 보충 — 보수적으로 allCompleted=false */
+  function backfillRecords() {
+    if (!S.logs.length) return;
+    const byName = {};
+    EX.forEach(e => { byName[e.name] = e.id; });
+    S.logs.forEach(l => {
+      const d = String(l.date || "").slice(0, 10);
+      (l.exercises || []).forEach(x => {
+        const id = x.id || byName[x.name];
+        if (!id || S.records[id]) return;
+        const sets = Array.isArray(x.sets) ? x.sets : [];
+        const ws = sets.map(s => +s.w || 0);
+        const rs = sets.map(s => parseInt(String(s.r), 10) || 0).filter(n => n > 0);
+        S.records[id] = {
+          last: d, weight: Math.max(0, ...ws), best: Math.max(0, ...ws),
+          reps: rs.length ? Math.round(rs.reduce((a, b) => a + b, 0) / rs.length) : 0,
+          allCompleted: false, count: 1, backfilled: true
+        };
+      });
+    });
   }
 
   function renderSummary() {
@@ -1055,6 +1376,15 @@
         return `<div class="row"><span>${e.name}</span><span>${e.sets.length}세트 · ${sum}${unit}</span></div>`;
       }).join("")
       : `<div class="row"><span>완료한 세트가 없습니다</span><span>-</span></div>`;
+    const st = log.stretch;
+    const stretchCard = st && (st.warm.total || st.cool.total)
+      ? `<div class="card tight">
+          <div class="card-head"><h3>웜업·쿨다운</h3><span class="hint">${st.warm.done + st.cool.done}/${st.warm.total + st.cool.total} 완료</span></div>
+          <div class="summary-list">
+            <div class="row"><span>🔥 웜업 스트레칭</span><span>${st.warm.done}/${st.warm.total}</span></div>
+            <div class="row"><span>🧘 쿨다운 스트레칭</span><span>${st.cool.done}/${st.cool.total}</span></div>
+          </div>
+        </div>` : "";
     $("#playerBody").innerHTML = `
       <div class="summary-hero">
         <div class="ico">${log.sets ? "🔥" : "📝"}</div>
@@ -1071,6 +1401,7 @@
         <div class="card-head"><h3>운동별 기록</h3><span class="hint">${log.exercises.length}종목</span></div>
         <div class="summary-list">${rows}</div>
       </div>
+      ${stretchCard}
       <p class="note">${log.sets ? "기록은 자동 저장되었습니다. 기록 탭에서 언제든 볼 수 있습니다." : "완료한 세트가 없어 기록을 저장하지 않았습니다."}</p>
       <div style="margin-top:14px">
         <button class="btn btn-primary btn-block" id="btnSummaryDone">확인</button>
@@ -1121,7 +1452,8 @@
   function backup() {
     const data = {
       app: "FITPICK", type: "backup", version: 1, exportedAt: new Date().toISOString(),
-      personal: PD, inbodyExtra: S.inbodyExtra, logs: S.logs
+      personal: PD, inbodyExtra: S.inbodyExtra, logs: S.logs,
+      records: S.records, prefs: S.prefs, recentSessions: S.recentSessions
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -1179,6 +1511,11 @@
           : [];
         S.logs = logs;
         S.inbodyExtra = extra;
+        if (data.records && typeof data.records === "object" && !Array.isArray(data.records)) S.records = data.records;
+        if (data.prefs && typeof data.prefs === "object" && !Array.isArray(data.prefs)) S.prefs = data.prefs;
+        if (Array.isArray(data.recentSessions)) {
+          S.recentSessions = data.recentSessions.filter(x => x && typeof x.d === "string" && Array.isArray(x.ids));
+        }
         if (data.personal) {
           const p = normalizePersonal(data.personal);
           if (p) { PD = p; savePersonal(); }
@@ -1190,6 +1527,138 @@
       }
     };
     reader.readAsText(file);
+  }
+
+  /* ---------------- 운동 교체 (Swap) ---------------- */
+  const SW = { slot: -1, from: "routine", part: "all", q: "", recIds: new Set() };
+
+  function targetKeys(s) { return String(s || "").split(/[·,\s/]+/).filter(Boolean); }
+
+  /* 같은 부위 · 장소 · 어깨 보호 기준 추천 (타깃 단어 겹침·장비 일치 가산) */
+  function swapExcludedIds() {
+    const set = new Set();
+    if (!S.routine) return set;
+    S.routine.items.forEach((it, i) => { if (i !== SW.slot) set.add(it.id); });
+    return set;
+  }
+  function recommendFor(ex, place, limit) {
+    const keys = targetKeys(ex.target);
+    const taken = swapExcludedIds();
+    return EX
+      .filter(e => e.id !== ex.id && e.part === ex.part && !taken.has(e.id))
+      .filter(e => !(S.shoulder && e.shoulder === "avoid"))
+      .map(e => {
+        const ek = targetKeys(e.target);
+        let score = keys.filter(k => ek.some(x => x.indexOf(k) >= 0 || k.indexOf(x) >= 0)).length * 3;
+        if (e.places.includes(place)) score += 4;
+        if (e.type === ex.type) score += 2;
+        if (ex.part === "cardio" && e.type !== "cardio") score -= 4;
+        score += Math.max(0, S.prefs[e.id] || 0) * 2;
+        return { e, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit || 6)
+      .map(x => x.e);
+  }
+
+  function openSwap(slot, from) {
+    const r = S.routine;
+    if (!r || !r.items[slot]) return;
+    SW.slot = slot; SW.from = from || "routine"; SW.part = "all"; SW.q = "";
+    $("#swapModal").classList.remove("hidden");
+    renderSwap();
+  }
+  function closeSwap() { $("#swapModal").classList.add("hidden"); }
+
+  function swapRow(e, isRec) {
+    const r = S.routine;
+    const place = r.place;
+    const blocked = S.shoulder && e.shoulder === "avoid";
+    const noPlace = !e.places.includes(place);
+    const plan = loadPlan(e, place, r.shoulder);
+    const repTxt = e.type === "cardio" ? String(plan.reps) : e.type === "time" ? String(plan.reps) : `${plan.reps}회`;
+    return `<button class="swap-item" data-pick="${e.id}" ${blocked ? "disabled" : ""}>
+      <div class="swap-main">
+        <div class="t">${e.name}
+          ${isRec ? '<span class="badge cyan">추천</span>' : ""}
+          ${e.shoulder === "safe" ? '<span class="badge lime">어깨 안전</span>' : e.shoulder === "care" ? `<span class="badge amber">${S.shoulder ? "강도↓" : "주의"}</span>` : ""}
+          ${blocked ? '<span class="badge amber">보호 모드 제외</span>' : ""}
+          ${noPlace ? '<span class="badge">장비 확인</span>' : ""}
+        </div>
+        <div class="m">${PART_LABEL[e.part]} · ${e.equip} · ${plan.sets}세트 × ${repTxt}${plan.weight > 0 ? " · " + plan.weight + "kg" : ""} · ${e.target} · 약 ${Math.round(exMinutes(e, plan.sets))}분</div>
+        ${plan.note ? `<div class="m note-lite">${plan.note}</div>` : ""}
+      </div>
+      <span class="swap-go">${blocked ? "불가" : "교체"}</span>
+    </button>`;
+  }
+
+  function renderSwap() {
+    const r = S.routine;
+    const it = r && r.items[SW.slot];
+    const cur = it ? EXMAP[it.id] : null;
+    if (!cur) { closeSwap(); return; }
+    const rec = recommendFor(cur, r.place, 6);
+    SW.recIds = new Set(rec.map(e => e.id));
+    $("#swapTitle").textContent = "운동 교체";
+    $("#swapBody").innerHTML = `
+      <div class="swap-cur">
+        <div class="sc-top"><span class="state">현재</span><b>${cur.name}</b></div>
+        <div class="sc-meta">${PART_LABEL[cur.part]} · ${cur.equip} · ${it.sets}세트 × ${it.reps}${cur.type === "cardio" ? "분" : cur.type === "time" ? "" : "회"}${it.weight > 0 ? " · " + it.weight + "kg" : ""} · ${cur.target}</div>
+      </div>
+      <div class="sub-head">🎯 같은 부위 추천<span>${placeLabel(r.place)} · 어깨 보호 ${S.shoulder ? "ON" : "OFF"}</span></div>
+      <div class="swap-list">${rec.length ? rec.map(e => swapRow(e, true)).join("") : '<div class="swap-empty">같은 부위 추천이 없습니다 — 아래에서 검색하세요.</div>'}</div>
+      <div class="sub-head" style="margin-top:16px">🔍 전체 라이브러리 ${EX.length}종<span>루틴에 있는 종목은 제외</span></div>
+      <div class="search-box"><span class="mag">🔍</span><input id="swapSearch" type="search" placeholder="운동 이름·부위 검색 (예: 레그컬, 코어)" autocomplete="off"></div>
+      <div class="chips" id="swapParts">${[["all", "전체"], ...Object.entries(PART_LABEL)].map(([k, v]) => `<button class="chip ${SW.part === k ? "active" : ""}" data-swap-part="${k}">${v}</button>`).join("")}</div>
+      <div class="swap-list" id="swapFullList"></div>`;
+    const si = $("#swapSearch");
+    if (si) si.value = SW.q;
+    renderSwapFull();
+  }
+
+  function renderSwapFull() {
+    const r = S.routine;
+    const it = r && r.items[SW.slot];
+    const cur = it ? EXMAP[it.id] : null;
+    const box = $("#swapFullList");
+    if (!box || !cur) return;
+    const q = SW.q.trim().toLowerCase();
+    const taken = swapExcludedIds();
+    const list = EX.filter(e => {
+      if (e.id === cur.id || taken.has(e.id)) return false;
+      if (SW.part !== "all" && e.part !== SW.part) return false;
+      if (!q) return true;
+      return (e.name + " " + e.en + " " + PART_LABEL[e.part] + " " + e.target + " " + e.equip).toLowerCase().includes(q);
+    }).filter(e => q || SW.part !== "all" || !SW.recIds.has(e.id));
+    box.innerHTML = list.length ? list.map(e => swapRow(e, false)).join("")
+      : '<div class="swap-empty">검색 결과가 없습니다.</div>';
+  }
+
+  function doSwap(id) {
+    const r = S.routine;
+    if (!r || SW.slot < 0 || !r.items[SW.slot]) { closeSwap(); return; }
+    const ex = EXMAP[id];
+    if (!ex) return;
+    if (S.shoulder && ex.shoulder === "avoid") { toast("어깨 보호 모드에서는 이 동작을 넣지 않습니다."); return; }
+    const prevId = r.items[SW.slot].id;
+    if (prevId === id) { closeSwap(); return; }
+    if (r.items.some((it, i) => i !== SW.slot && it.id === id)) {
+      toast("이미 루틴에 있는 종목입니다. 다른 운동을 골라주세요.");
+      return;
+    }
+    const fromPlayer = SW.from === "player" && P.active && !P.finished;
+    r.items[SW.slot] = makeItem(ex, r.place, r.shoulder);
+    S.prefs[prevId] = (S.prefs[prevId] || 0) - 1;
+    S.prefs[id] = (S.prefs[id] || 0) + 1;
+    save();
+    closeSwap();
+    renderRoutine();
+    if (fromPlayer) {
+      const next = mainStep(r.items[SW.slot], r.place);
+      if (next) { P.ex[P.idx] = next; renderPlayer(); saveSession(); }
+    }
+    const it = r.items[SW.slot];
+    toast(`${ex.name}로 교체 · ${it.sets}세트 × ${it.reps}${ex.type === "cardio" ? "분" : ex.type === "time" ? "" : "회"}`);
   }
 
   /* ---------------- tabs ---------------- */
@@ -1252,6 +1721,21 @@
     $("#btnInbodyClose").addEventListener("click", () => $("#inbodyModal").classList.add("hidden"));
     $("#btnInbodySave").addEventListener("click", saveInbody);
     $("#btnVideoClose").addEventListener("click", closeVideo);
+    $("#btnSwapClose").addEventListener("click", closeSwap);
+    $("#swapModal").addEventListener("click", e => { if (e.target.id === "swapModal") closeSwap(); });
+    $("#swapBody").addEventListener("click", e => {
+      const pick = e.target.closest("[data-pick]");
+      if (pick) { if (!pick.disabled) doSwap(pick.dataset.pick); return; }
+      const partBtn = e.target.closest("[data-swap-part]");
+      if (partBtn) {
+        SW.part = partBtn.dataset.swapPart;
+        $$("#swapParts [data-swap-part]").forEach(b => b.classList.toggle("active", b === partBtn));
+        renderSwapFull();
+      }
+    });
+    $("#swapBody").addEventListener("input", e => {
+      if (e.target && e.target.id === "swapSearch") { SW.q = e.target.value; renderSwapFull(); }
+    });
     $("#videoModal").addEventListener("click", e => { if (e.target.id === "videoModal") closeVideo(); });
     $("#inbodyModal").addEventListener("click", e => { if (e.target.id === "inbodyModal") $("#inbodyModal").classList.add("hidden"); });
     $("#btnPlayerClose").addEventListener("click", () => {
@@ -1288,7 +1772,8 @@
     });
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
-        if (!$("#videoModal").classList.contains("hidden")) closeVideo();
+        if (!$("#swapModal").classList.contains("hidden")) closeSwap();
+        else if (!$("#videoModal").classList.contains("hidden")) closeVideo();
         else if (!$("#inbodyModal").classList.contains("hidden")) $("#inbodyModal").classList.add("hidden");
       }
     });
@@ -1296,6 +1781,9 @@
 
   /* ---------------- init ---------------- */
   function init() {
+    const before = Object.keys(S.records).length;
+    backfillRecords();
+    if (Object.keys(S.records).length !== before) save();
     renderHero();
     renderControls();
     renderGoals();
