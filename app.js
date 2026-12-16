@@ -280,15 +280,16 @@
     const warm = warmSteps(S.goal, S.place, S.shoulder);
     const cool = coolSteps(S.goal, S.place);
     const warmMin = sumMin(warm), coolMin = sumMin(cool);
-    // 고른 시간은 웜업·쿨다운을 포함한 총 시간 — 본 운동 예산 = 총 − 준비·정리
-    const budget = Math.max(8, S.minutes - (warmMin + coolMin));
+    // 고른 시간은 본 운동 시간 — 웜업 10분·쿨다운 10분은 별도로 더해진다 (총 약 50/65/80분)
+    const budget = Math.max(8, S.minutes);
     const picked = [];
     let acc = 0, cardioPicked = false;
     for (const id of pool) {
       const ex = EXMAP[id];
       if (!ex) continue;
-      let d = exMinutes(ex, ex.sets);
-      let reps = ex.reps;
+      const base = baseItem(ex, S.place, S.shoulder);   // 어깨 보호 강도 조정까지 반영한 실제 세트·횟수
+      let d = exMinutes(ex, base.sets, base.reps);
+      let reps = null;
       if (ex.type === "cardio") {
         if (cardioPicked) continue;                       // 유산소는 한 종목만
         const remain = budget - acc;
@@ -297,9 +298,9 @@
         const alloc = Math.min(cap, Math.max(8, Math.round(remain)));
         if (alloc < d) { d = alloc; reps = `${d}분`; }
         cardioPicked = true;
-      } else if (acc + d > budget && picked.length) {
-        const slack = picked.length === 1 && budget >= 12 && d - (budget - acc) <= 4;
-        if (!slack) break;
+      } else if (acc > 0 && Math.abs(budget - (acc + d)) > Math.abs(budget - acc)) {
+        // 다음 종목을 넣으면 예산에서 더 멀어지면 멈춘다 — 남은 시간에 가장 가까운 구성
+        break;
       }
       picked.push({ ex, reps });
       acc += d;
@@ -307,7 +308,7 @@
     }
     const items = picked.map(p => {
       const it = makeItem(p.ex, S.place, S.shoulder);
-      if (p.reps !== p.ex.reps) it.reps = p.reps;   // 카디오는 예산에 맞춘 시간으로
+      if (p.reps != null) it.reps = p.reps;   // 카디오는 본 운동 예산에 맞춘 시간으로
       return it;
     });
     return {
