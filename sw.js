@@ -1,13 +1,16 @@
 /* FITPICK service worker — GitHub Pages 10분 캐시 우회용 네트워크 우선 전략 */
-const VERSION = "fitpick-v2.0.0";
+const VERSION = "fitpick-v2.1.0";
 const CACHE = "fitpick-cache-" + VERSION;
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./anims.js",
+  "./anims3d.js",
   "./app.js",
   "./data.js",
+  "./stage3d.js",
+  "./vendor/three.min.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

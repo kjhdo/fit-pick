@@ -876,21 +876,29 @@
       ${o.showMeta === false ? "" : `<div class="anim-cap"><b>${m.label}</b><span>${m.parts}</span></div>`}
     </div>`;
   }
-  /* 3D 해부학 2컷 스테이지 — assets/poses 이미지가 있으면 그것을, 없으면 SVG 실루엣을 쓴다.
-     두 장을 0.9초 간격으로 교차 재생한다(styles.css 의 pose-swap). */
+  /* 3D 실시간 스포츠 마네킹 스테이지 (v2.1) — stage3d.js 가 컨테이너에 Three.js 캔버스를 붙여 60fps로 그린다.
+     WebGL·Three.js 를 못 쓰면 anims.js 의 SVG 실루엣으로 폴백한다. */
   function poseCardHTML(key, opts) {
     const o = opts || {};
-    const fr = poseFrames(key);
-    if (!fr) return animCardHTML(ANIM_SVG[key] ? key : "walk", o);
-    const m = animMeta(o.metaKey || key.replace(/^ex:/, ""));
+    const k = String(key || "walk");
+    const baseKey = k.replace(/^ex:/, "");
+    const m = animMeta(o.metaKey || baseKey);
     const label = o.label !== undefined ? o.label : m.label;
     const parts = o.parts !== undefined ? o.parts : m.parts;
-    return `<div class="anim-stage pose-stage${o.big ? " big" : ""}">
-      <img class="pose-frame pf1" src="${fr[0]}" alt="${label || "운동"} 시작 자세 3D 해부학 이미지" decoding="async">
-      <img class="pose-frame pf2" src="${fr[1]}" alt="${label || "운동"} 피크 자세 3D 해부학 이미지" decoding="async">
-      <span class="anim-live mint">● 2컷</span>
-      ${o.showMeta === false ? "" : `<div class="anim-cap"><b>${label || ""}</b><span>${parts || ""}</span></div>`}
+    const has3d = !!(window.FIT3D && window.FIT3D.supported && window.FIT3D.supported());
+    if (!has3d) return animCardHTML(ANIM_SVG[baseKey] ? baseKey : "walk", o);
+    const showMeta = o.showMeta !== false;
+    return `<div class="anim-stage stage3d${o.big ? " big" : ""}" data-stage3d="${k}">
+      <span class="anim-live mint">● 3D 실시간</span>
+      <span class="s3d-hint">↔ 드래그</span>
+      ${showMeta ? `<div class="anim-cap"><b>${label || ""}</b><span>${parts || ""}</span></div>` : ""}
     </div>`;
+  }
+  function scan3D(rootEl) {
+    try { if (window.FIT3D && window.FIT3D.scan) window.FIT3D.scan(rootEl); } catch (e) { /* 3D 실패는 화면을 막지 않는다 */ }
+  }
+  function release3D(rootEl) {
+    try { if (window.FIT3D && window.FIT3D.release) window.FIT3D.release(rootEl); } catch (e) { /* ignore */ }
   }
 
   function openAnimGuide(key, name, how) {
@@ -903,10 +911,12 @@
         <span class="big-badge">${m.parts}</span>
       </div>
       <p class="stretch-how">${how || ""}</p>
-      <p class="stretch-sub">민트색으로 빛나는 부위가 이 동작이 겨냥하는 근육입니다. 시작 자세와 피크 자세를 번갈아 보며 같은 속도로 천천히 따라 해 보세요.</p>`;
+      <p class="stretch-sub">민트색으로 빛나는 부위가 이 동작이 겨냥하는 근육입니다. 실시간 3D 마네킹을 보며 같은 속도로 천천히 따라 해 보세요. 화면을 좌우로 드래그하면 각도를 돌려볼 수 있습니다.</p>`;
     $("#animModal").classList.remove("hidden");
+    scan3D($("#animBody"));
   }
   function closeAnimGuide() {
+    release3D($("#animBody"));
     $("#animModal").classList.add("hidden");
   }
 
@@ -1141,6 +1151,7 @@
         <button class="btn" id="btnNext" style="flex:1.4">${P.idx === P.ex.length - 1 ? "운동 마치기" : "다음 운동 →"}</button>
       </div>
       <button class="btn btn-ghost btn-block" id="btnFinishEarly" style="margin-top:8px">운동 종료하고 요약 보기</button>`;
+    scan3D($("#playerBody"));
 
     $$("#playerBody .set-in").forEach(inp => {
       const handler = () => {
@@ -1212,6 +1223,7 @@
         <button class="btn" id="btnNext" style="flex:1.4">${P.idx === P.ex.length - 1 ? "운동 마치기" : "건너뛰고 다음 →"}</button>
       </div>
       <button class="btn btn-ghost btn-block" id="btnFinishEarly" style="margin-top:8px">운동 종료하고 요약 보기</button>`;
+    scan3D($("#playerBody"));
     $("#btnStepDone").addEventListener("click", toggleStepDone);
     $("#btnPrev").addEventListener("click", () => { if (P.idx > 0) { P.idx--; renderPlayer(); } });
     $("#btnNext").addEventListener("click", () => {
@@ -1428,6 +1440,7 @@
   }
 
   function renderSummary() {
+    release3D($("#playerBody"));
     const log = P.lastLog || { minutes: 0, sets: 0, totalSets: totalSets(), volume: 0, kcal: 0, exercises: [] };
     $("#pStep").textContent = "운동 완료";
     $("#pBar").style.width = "100%";
@@ -1477,6 +1490,7 @@
     stopRest(false);
     clearInterval(P.tick);
     clearSession();
+    release3D($("#playerBody"));
     $("#player").classList.add("hidden");
     document.body.style.overflow = "";
     renderResumeCard();
