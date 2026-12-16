@@ -287,9 +287,9 @@ const ANIM_SVG = {
     <circle class="hd" cx="104" cy="33" r="9"/>
     <path class="ln" d="M104 43 L104 86"/>
     <path class="ln" d="M104 86 L104 112 L104 140"/>
-    <g class="pull"><path class="tgt" d="M104 86 L98 110 L108 128"/></g>
-    <g class="hand"><path class="ln2" d="M103 52 L88 82 L106 122"/></g>
-    <path class="ghost" d="M114 126 L104 104"/>`),
+    <g class="pull"><path class="tgt" d="M104 86 L118 106 L114 130"/></g>
+    <g class="hand"><path class="ln2" d="M103 52 L90 84 L112 124"/></g>
+    <path class="ghost" d="M120 128 L108 104"/>`),
 
   "hamstring-stretch": animFrame("hamstring-stretch", `
     <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
