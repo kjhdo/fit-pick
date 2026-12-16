@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FITPICK — 인바디 기반 맞춤 운동</title>
+<meta name="description" content="인바디 추이·운동 기록 기반 맞춤 루틴, 어깨 보호 모드, 세트/휴식 트래커를 제공하는 개인용 운동 PWA">
+<meta name="theme-color" content="#080a0d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FITPICK">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">FIT<span>PICK</span><small id="brandSub">my training lab</small></div>
+    <div class="top-right">
+      <button class="pill-btn on" id="shoulderPill">🛡️ 어깨 보호 ON</button>
+    </div>
+  </header>
+
+  <main id="views">
+    <!-- ============ 오늘의 운동 ============ -->
+    <section id="view-today" class="view">
+      <div class="hero">
+        <div class="hero-date" id="heroDate">2026년 12월 16일 수요일</div>
+        <h1>오늘의 루틴을<br>설계할게요</h1>
+        <p>인바디 8회 추이 · 가민 기록 · 어깨 상태를 반영합니다</p>
+        <div class="hero-stats">
+          <div><b id="hScore">72</b><span>인바디 점수</span></div>
+          <div><b id="hWeight">74.8</b><span>체중 kg</span></div>
+          <div><b id="hFat">23.6</b><span>체지방 %</span></div>
+          <div><b id="hGoal">68.2</b><span>체중 목표 kg</span></div>
+        </div>
+      </div>
+
+      <div id="dataArea"></div>
+      <div id="resumeArea"></div>
+
+      <div class="card">
+        <div class="field-label">운동 장소</div>
+        <div class="seg two" id="segPlace">
+          <button data-place="gym" class="active">🏢 아파트 헬스장</button>
+          <button data-place="home">🏠 홈트</button>
+        </div>
+
+        <div class="field-label">오늘의 목표</div>
+        <div class="chips" id="chipGoals"></div>
+
+        <div class="field-label">운동 시간</div>
+        <div class="seg" id="segTime">
+          <button data-min="30">30분</button>
+          <button data-min="45" class="active">45분</button>
+          <button data-min="60">60분</button>
+        </div>
+
+        <div class="field-label">보호 설정</div>
+        <div class="switch-row">
+          <div class="txt">
+            <b>🛡️ 어깨 보호 모드</b>
+            <span id="shoulderDesc">오버헤드 프레스·딥스·비하인드넥 제외</span>
+          </div>
+          <button class="switch on" id="swShoulder" role="switch" aria-checked="true" aria-label="어깨 보호 모드"></button>
+        </div>
+
+        <div style="margin-top:16px">
+          <button class="btn btn-primary btn-block" id="btnGenerate">🎯 루틴 생성</button>
+        </div>
+      </div>
+
+      <div id="routineArea"></div>
+    </section>
+
+    <!-- ============ 인바디 ============ -->
+    <section id="view-body" class="view hidden">
+      <div id="scoreArea"></div>
+
+      <div class="card">
+        <div class="card-head"><h3>목표 진행</h3><span class="hint">2026-08-31 측정</span></div>
+        <div class="goal-row" id="goalRows"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>부위별 발달</h3><span class="hint">InBody 270</span></div>
+        <div class="body-diagram">
+          <div id="bodySvg"></div>
+          <div class="legend" id="bodyLegend"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>추이</h3><span class="hint">최근 8회</span></div>
+        <div class="seg" id="segMetric" style="margin-bottom:12px">
+          <button data-metric="w" class="active">체중</button>
+          <button data-metric="m">골격근</button>
+          <button data-metric="f">체지방률</button>
+        </div>
+        <div id="chartArea" class="chart-wrap"></div>
+        <div id="histArea"></div>
+      </div>
+
+      <button class="btn btn-block" id="btnAddInbody">＋ 새 인바디 기록 추가</button>
+      <p class="disclaimer">
+        인바디는 같은 조건(아침 공복·화장실 다녀온 뒤)에서 측정해야 비교가 정확합니다.
+        체지방률만 떨어져도 골격근이 함께 빠지면 대사량이 줄어듭니다 — 이 앱은 골격근과 체지방을 함께 봅니다.
+      </p>
+    </section>
+
+    <!-- ============ 기록 & 가민 ============ -->
+    <section id="view-log" class="view hidden">
+      <div class="stats3" id="logStats"></div>
+
+      <div class="card">
+        <div class="card-head"><h3>앱 운동 기록</h3><span class="hint" id="logCount"></span></div>
+        <div id="logList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>가민 커넥트 최근 활동</h3><span class="hint" id="garminCount"></span></div>
+        <div id="garminList"></div>
+        <p class="note">connect.garmin.com 활동 목록 2026-12-16 조회 기준. 거리·페이스·심박은 가민 원본 값입니다.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>2024 Fitness 시트</h3><span class="hint" id="fitPeriod">2024-08-09 ~ 11-17</span></div>
+        <div class="mini-grid" id="fitStats"></div>
+        <div class="month-bars" id="monthBars"></div>
+        <div class="hist-list" id="fitRecent"></div>
+        <p class="note">Google Drive <b>fitness</b> 시트(fitness.csv / fitness-drive.xlsx) 원본 값 요약. 행잉·인버티드로우·스쿼트·푸시업·러닝 기록.</p>
+      </div>
+
+      <div class="row-2">
+        <button class="btn btn-ghost" id="btnBackup">⬇️ 기록 백업</button>
+        <button class="btn btn-ghost" id="btnRestore">⬆️ 백업 복원</button>
+      </div>
+      <input type="file" id="fileRestore" accept="application/json,.json" hidden>
+      <input type="file" id="filePersonal" accept="application/json,.json" hidden>
+      <p class="disclaimer">백업 파일은 이 기기의 운동 기록·인바디 추가 기록을 JSON으로 내려받습니다. 복원하면 현재 기록을 덮어씁니다.</p>
+    </section>
+
+    <!-- ============ 라이브러리 ============ -->
+    <section id="view-lib" class="view hidden">
+      <div class="search-box">
+        <span class="mag">🔍</span>
+        <input id="libSearch" type="search" placeholder="운동 이름·부위 검색 (예: 레그컬, 코어)" autocomplete="off">
+      </div>
+      <div class="chips" id="libParts"></div>
+      <div class="chips" id="libPlaces" style="margin-top:8px"></div>
+      <div class="card tight" style="margin-top:12px">
+        <div id="libList"></div>
+      </div>
+      <p class="disclaimer">
+        모든 시범 영상은 유튜브 원본 링크로 열립니다. 영상은 참고용이며, 통증이 있는 부위는 무리하지 말고
+        어깨 보호 모드를 켠 상태로 진행하세요.
+      </p>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab active" data-tab="today"><span class="ico">🏋️</span>오늘의 운동</button>
+    <button class="tab" data-tab="body"><span class="ico">📊</span>인바디</button>
+    <button class="tab" data-tab="log"><span class="ico">📅</span>기록·가민</button>
+    <button class="tab" data-tab="lib"><span class="ico">🎬</span>라이브러리</button>
+  </nav>
+</div>
+
+<!-- ============ 워크아웃 플레이어 ============ -->
+<div class="player hidden" id="player">
+  <div class="player-top">
+    <button class="icon-btn" id="btnPlayerClose" aria-label="운동 종료">✕</button>
+    <div class="player-progress">
+      <div class="lbl"><span id="pStep">운동 1 / 7</span><span id="pElapsed">00:00</span></div>
+      <div class="track"><i id="pBar" style="width:0%"></i></div>
+    </div>
+    <button class="icon-btn" id="btnPlayerVideo" aria-label="시범 영상">🎥</button>
+  </div>
+  <div class="player-body" id="playerBody"></div>
+</div>
+
+<!-- ============ 휴식 타이머 ============ -->
+<div class="rest-panel hidden" id="restPanel">
+  <div class="rest-inner">
+    <div class="rest-ring">
+      <svg width="62" height="62" viewBox="0 0 62 62">
+        <circle cx="31" cy="31" r="27" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="5"></circle>
+        <circle id="restArc" cx="31" cy="31" r="27" fill="none" stroke="#ccf94a" stroke-width="5"
+          stroke-linecap="round" stroke-dasharray="169.6" stroke-dashoffset="0"></circle>
+      </svg>
+      <div class="rest-time" id="restTime">60</div>
+    </div>
+    <div class="rest-info">
+      <b id="restTitle">휴식</b>
+      <span id="restSub">다음 세트 준비</span>
+      <div class="rest-actions">
+        <button data-rest="-15">-15초</button>
+        <button data-rest="skip" class="main">건너뛰기</button>
+        <button data-rest="+15">+15초</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 영상 모달 ============ -->
+<div class="modal hidden" id="videoModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="videoTitle">시범 영상</h3>
+      <button class="icon-btn" id="btnVideoClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="video-frame" id="videoFrame"></div>
+    <div class="video-meta" id="videoMeta"></div>
+  </div>
+</div>
+
+<!-- ============ 인바디 입력 모달 ============ -->
+<div class="modal hidden" id="inbodyModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>새 인바디 기록</h3>
+      <button class="icon-btn" id="btnInbodyClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="form-grid">
+      <div class="form-field full">
+        <label for="ibDate">측정일</label>
+        <input type="date" id="ibDate">
+      </div>
+      <div class="form-field">
+        <label for="ibWeight">체중 (kg)</label>
+        <input type="number" id="ibWeight" step="0.1" inputmode="decimal" placeholder="74.8">
+      </div>
+      <div class="form-field">
+        <label for="ibMuscle">골격근량 (kg)</label>
+        <input type="number" id="ibMuscle" step="0.1" inputmode="decimal" placeholder="32.1">
+      </div>
+      <div class="form-field">
+        <label for="ibFatPct">체지방률 (%)</label>
+        <input type="number" id="ibFatPct" step="0.1" inputmode="decimal" placeholder="23.6">
+      </div>
+      <div class="form-field">
+        <label for="ibFatMass">체지방량 (kg)</label>
+        <input type="number" id="ibFatMass" step="0.1" inputmode="decimal" placeholder="17.7">
+      </div>
+    </div>
+    <p class="note">체지방량을 비우면 체중 × 체지방률로 자동 계산합니다.</p>
+    <div style="margin-top:14px">
+      <button class="btn btn-primary btn-block" id="btnInbodySave">기록 저장</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
