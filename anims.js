@@ -1,7 +1,16 @@
-/* FITPICK — 웜업·쿨다운 동작 가이드 애니메이션
+/* FITPICK — 웜업·쿨다운 동작 가이드 애니메이션 (v1.4 인체 실루엣 개편)
    모든 웜업·쿨다운 항목은 data.js 의 ANIM_MAP 으로 아래 키에 매핑된다.
-   각 SVG 는 인체 실루엣 + 관절 그룹이고, styles.css 의 @keyframes 로
-   2~3초 무한 루프한다. 라임색(.tgt)이 그 동작이 겨냥하는 부위다.
+
+   설계
+   - 막대기(stroke)가 아니라 **면(fill)** 으로 그린 인체. 굵기가 변하는 캡슐과 관절 원을 겹쳐
+     하나의 실루엣으로 만든다(같은 fill 이 겹치면 이음매가 보이지 않는다).
+   - 가까운 쪽 팔다리(.f1 밝음) / 먼 쪽(.f2 어두움)으로 겹침과 원근을 읽게 한다.
+   - 뼈대는 관절에서 중첩 <g> 로 나눈다: thigh(고관절) > shin(무릎) > foot,
+     arm(어깨) > fore(팔꿈치) > hand. transform-origin 은 anims.js 가 관절 좌표로 직접 박고,
+     animation 이름·길이만 styles.css 가 준다 → 좌표와 CSS 가 어긋날 수 없다.
+   - 타깃 근육은 라임 면(.tgt) + 글로우, 도구는 어두운 슬레이트(.eqf/.eqe).
+   - 지면 y=142, viewBox 240×160, 선 사람 키 약 120px.
+
    키를 추가하면 data.js ANIM_MAP · styles.css · work/check_data.js 검사가 함께 본다. */
 
 const ANIM_META = {
@@ -34,351 +43,611 @@ const ANIM_META = {
   "pushup": { label: "푸시업", parts: "대흉근 · 삼두" }
 };
 
+/* ============================================================
+   그리기 도구
+   ============================================================ */
+const rd = v => Math.round(v * 10) / 10;
+const pt = p => `${rd(p[0])} ${rd(p[1])}`;
+const org = p => `${rd(p[0])}px ${rd(p[1])}px`;
+const add = (p, dx, dy) => [p[0] + dx, p[1] + dy];
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+/* 굵기가 변하는 캡슐(사지 한 마디) */
+function cap(a, b, ra, rb, cls = "f1") {
+  const [x1, y1] = a, [x2, y2] = b;
+  let dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+  if (L < 0.01) { dx = 0; dy = -1; L = 1; }
+  const nx = -dy / L, ny = dx / L;
+  const A = [x1 + nx * ra, y1 + ny * ra], B = [x2 + nx * rb, y2 + ny * rb];
+  const C = [x2 - nx * rb, y2 - ny * rb], D = [x1 - nx * ra, y1 - ny * ra];
+  return `<path class="${cls}" d="M${pt(A)}L${pt(B)}A${rd(rb)} ${rd(rb)} 0 0 0 ${pt(C)}L${pt(D)}A${rd(ra)} ${rd(ra)} 0 0 0 ${pt(A)}Z"/>`;
+}
+const disc = (p, r, cls = "f1") => `<circle class="${cls}" cx="${rd(p[0])}" cy="${rd(p[1])}" r="${rd(r)}"/>`;
+const foot = (a, dir = 1, cls = "f1", up = 0) =>
+  cap([a[0] - 2.4 * dir, a[1] + 2.6], [a[0] + 9.5 * dir, a[1] + 3.6 - up], 4.3, 3.4, cls === "f1" ? "fl" : cls);
+const hand = (w, cls = "f1") => disc(add(w, 0, 2.6), 3.9, cls === "f1" ? "fl" : cls);
+const G = (cls, o, body) => `<g class="${cls}"${o ? ` style="transform-origin:${org(o)}"` : ""}>${body}</g>`;
+
+/* 사지 그룹 ---------------------------------------------------- */
+const leg = (hip, knee, ankle, dir, c0, ids, extra = "", tgt = "") => {
+  const c = c0 === "f1" ? "fl" : c0;
+  return `<g class="${ids[0]}" style="transform-origin:${org(hip)}">
+    ${cap(hip, knee, 8.6, 6.5, c)}${disc(knee, 6.5, c)}${tgt}
+    <g class="${ids[1]}" style="transform-origin:${org(knee)}">
+      ${cap(knee, ankle, 6.4, 4.5, c)}${disc(ankle, 4.6, c)}
+      <g class="${ids[0].replace("thigh", "ft")}" style="transform-origin:${org(ankle)}">${foot(ankle, dir, c)}</g>${extra}
+    </g>
+  </g>`;
+};
+const arm = (sh, el, wr, c0, ids, extra = "", tgt = "") => {
+  const c = c0 === "f1" ? "fl" : c0;
+  return `<g class="${ids[0]}" style="transform-origin:${org(sh)}">
+    ${cap(sh, el, 5.8, 4.7, c)}${disc(el, 4.8, c)}${tgt ? `<g class="armTgt">${tgt}</g>` : ""}
+    <g class="${ids[1]}" style="transform-origin:${org(el)}">
+      ${cap(el, wr, 4.7, 3.6, c)}${hand(wr, c)}${extra}
+    </g>
+  </g>`;
+};
+
+/* 몸통 실루엣 -------------------------------------------------- */
+function body(o) {
+  const sh = o.sh, hip = o.hip, head = o.head, hr = o.headR || 9.6;
+  const headBits = `${cap(head, sh, hr * 0.5, 6.4)}${disc(head, hr, "hd")}`;
+  const headMarkup = o.headPivot
+    ? `<g class="head" style="transform-origin:${org(o.headPivot)}">${headBits}</g>`
+    : headBits;
+  const wa = o.waist || mid(sh, hip);
+  const cw = o.chestW || 9.8, ww = o.waistW || 8.6, pw = o.pelvisW || 10, sw = o.shoulderW || 7.4;
+  return `
+    ${cap([sh[0] - sw, sh[1]], [sh[0] + sw, sh[1]], 8.4, 8.4)}
+    ${cap(add(sh, 0, 1), wa, cw, ww)}
+    ${cap(wa, hip, ww, pw)}
+    ${cap([hip[0] - 6, hip[1]], [hip[0] + 6, hip[1]], 8.6, 8.6)}
+    ${headMarkup}`;
+}
+
+/* 완성된 사람: 먼팔 → 먼다리 → 몸통(+가까운팔) → 가까운다리 순서로 겹친다.
+   o = {hip, knee, ankle, sh, el, wr, head, dir, far:{...}, chestW/waistW/pelvisW,
+        chestTgt, thighTgt, legExtra} */
+function figure(o) {
+  const dir = o.dir === -1 ? -1 : 1;
+  const far = Object.assign({
+    hip: add(o.hip, -3.5, 1), knee: add(o.knee, -3.5, 1), ankle: add(o.ankle, -3.5, 1),
+    sh: add(o.sh, -3.5, 0), el: add(o.el, -3.5, 0), wr: add(o.wr, -3.5, 0)
+  }, o.far || {});
+  const hipC = o.hipC || mid(o.hip, far.hip);
+  const trunkTgt = o.chestTgt ? `<g class="chestTgt">${o.chestTgt}</g>` : "";
+  return G("fig", null, `
+    ${leg(far.hip, far.knee, far.ankle, dir, "f2", ["thighA", "shinA"], "", o.thighTgtFar || "")}
+    ${G("trunk", hipC, `
+      ${arm(far.sh, far.el, far.wr, "f2", ["armA", "foreA"], "", o.armTgtFar || "")}
+      ${body({ sh: o.sh, hip: hipC, head: o.head, headR: o.headR, chestW: o.chestW, waistW: o.waistW, pelvisW: o.pelvisW, shoulderW: o.shoulderW, headPivot: o.headPivot })}
+      ${trunkTgt}
+      ${arm(o.sh, o.el, o.wr, "f1", ["armB", "foreB"], o.foreExtra || "", o.armTgt || "")}
+    `)}
+    ${leg(o.hip, o.knee, o.ankle, dir, "f1", ["thighB", "shinB"], o.legExtra || "", o.thighTgt || "")}
+  `);
+}
+
+/* 도구 --------------------------------------------------------- */
+const ground = (x1 = 24, x2 = 216) => `<path class="floor" d="M${x1} 142 H${x2}"/>`;
+const mat = (x = 24, w = 192) => `<path class="eqf" d="M${x} 140 H${x + w} V150 H${x} Z"/>`;
+const doorFrame = () => `
+  <path class="eqe" d="M24 16 H60 V142 H24 Z"/>
+  <path class="eqf" d="M48 16 H58 V142 H48 Z"/>
+  <path class="eqf" d="M58 16 H100 V30 H58 Z"/>
+  <path class="eqe" d="M58 28 H100 V34 H58 Z"/>`;
+const wall = (x = 30, w = 12) => `
+  <path class="eqe" d="M${x - 7} 14 H${x + w} V142 H${x - 7} Z"/>
+  <path class="eqf" d="M${x} 18 H${x + w - 2} V140 H${x} Z"/>`;
+const roller = (p, r = 11) => `
+  <circle class="eqe" cx="${p[0]}" cy="${p[1]}" r="${r}"/>
+  <circle class="eqf" cx="${p[0]}" cy="${p[1]}" r="${r - 4.5}"/>`;
+const band = (a, b, sag = 6) => {
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag];
+  return `<path class="eqb" d="M${pt(a)}Q${pt(m)} ${pt(b)}"/>`;
+};
+const bench = (x1, x2, top) => `
+  <path class="eqf" d="M${x1} ${top} H${x2} V${top + 6} H${x1} Z"/>
+  <path class="eqe" d="M${x1 + 6} ${top + 6} H${x1 + 12} V142 H${x1 + 6} Z"/>
+  <path class="eqe" d="M${x2 - 12} ${top + 6} H${x2 - 6} V142 H${x2 - 12} Z"/>`;
+const arc = d => `<path class="ghost" d="${d}"/>`;
+
 const animFrame = (key, inner) =>
   `<svg class="anim-svg a-${key}" viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${(ANIM_META[key] || {}).label || key} 동작 가이드">${inner}</svg>`;
 
+/* ============================================================
+   동작별 그림 — 모두 지면 y=142, 키(viewBox 240×160)
+   ============================================================ */
 const ANIM_SVG = {
-  /* ---------- 심폐 예열 ---------- */
+  /* 1. 걷기 — 트레드밀, 팔·다리 교대 */
   "walk": animFrame("walk", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq belt" d="M34 152 H206"/>
-    <g class="fig">
-      <circle class="hd" cx="118" cy="33" r="9"/>
-      <path class="ln" d="M118 43 L116 86"/>
-      <g class="arm-b"><path class="ln2" d="M117 54 L109 74 L103 92"/></g>
-      <g class="arm-f"><path class="tgt" d="M117 54 L127 74 L133 90"/></g>
-      <g class="leg-b"><path class="ln" d="M116 86 L106 112 L98 138"/></g>
-      <g class="leg-f"><path class="tgt" d="M116 86 L128 110 L134 138"/></g>
-    </g>`),
+    ${ground(20, 220)}
+    <g class="belt">
+      <path class="eqf" d="M38 136 H202 V148 Q202 152 198 152 H42 Q38 152 38 148 Z"/>
+      <path class="eqe" d="M38 142 H202"/>
+    </g>
+    ${figure({
+      hip: [122, 88], sh: [120, 50], head: [117, 28], dir: 1,
+      knee: [136, 108], ankle: [143, 132],
+      el: [112, 72], wr: [103, 90],
+      far: { hip: [115, 88], knee: [104, 110], ankle: [97, 132], sh: [116, 51], el: [126, 71], wr: [134, 87] },
+      chestW: 9.6, waistW: 8.2, pelvisW: 9.6, shoulderW: 6.6,
+      thighTgt: `<path class="tgt" d="M126 92 q9 5 8 16 q-11 0 -13 -11 Z"/>`
+    })}`),
 
+  /* 2. A스킵 — 무릎 높이 들고 반대 팔 앞으로 */
   "a-skip": animFrame("a-skip", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <circle class="hd" cx="115" cy="31" r="9"/>
-      <path class="ln" d="M115 41 L113 85"/>
-      <g class="arm-b"><path class="ln2" d="M114 52 L104 70 L101 86"/></g>
-      <g class="arm-f"><path class="ln2" d="M114 52 L127 66 L132 80"/></g>
-      <g class="leg-b"><path class="ln" d="M113 85 L104 111 L97 137"/></g>
-      <g class="leg-f"><path class="tgt" d="M113 85 L137 93 L126 113"/></g>
-    </g>
-    <path class="ghost" d="M96 60 L96 92"/>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [120, 88], sh: [118, 50], head: [115, 28], dir: 1,
+      knee: [146, 84], ankle: [136, 106],
+      el: [110, 72], wr: [104, 90],
+      far: { hip: [114, 88], knee: [112, 112], ankle: [110, 134], sh: [115, 51], el: [128, 66], wr: [139, 53] },
+      chestW: 9.6, waistW: 8.2, pelvisW: 9.6, shoulderW: 6.6,
+      thighTgt: `<path class="tgt" d="M124 90 q12 -1 18 0 q-1 9 -8 9 q-9 0 -12 -7 Z"/>`
+    })}
+    ${arc("M98 100 Q96 116 106 128")}`),
 
-  /* ---------- 흔추·어깨 ---------- */
+  /* 3. 고양이–소 — 네발 자세, 척추 굴곡·신전 */
   "cat-cow": animFrame("cat-cow", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="ln2" d="M98 100 L94 140"/>
-    <path class="ln2" d="M158 106 L152 140"/>
-    <path class="ln" d="M96 100 L120 112 L158 106"/>
-    <path class="tgt spine-cat" d="M96 98 Q127 74 158 104"/>
-    <path class="tgt spine-cow" d="M96 98 Q127 120 158 104"/>
-    <g class="head">
-      <circle class="hd" cx="74" cy="88" r="9"/>
-      <path class="ln" d="M82 94 L96 100"/>
-    </g>`),
+    ${mat(16, 208)}
+    ${G("far", null, `
+      ${cap([64, 130], [70, 110], 5, 4.4, "f2")}${hand([64, 130], "f2")}
+      ${cap([170, 132], [158, 116], 5.6, 6.6, "f2")}${cap([158, 116], [166, 130], 5.6, 4.2, "f2")}
+      ${foot([166, 130], -1, "f2")}
+    `)}
+    ${G("pelvis", [154, 108], `
+      ${cap([154, 108], [168, 122], 7.6, 6, "f1")}
+      ${G("spine", [154, 108], `
+        <path class="tgt" d="M152 101 q-30 -7 -58 1 q3 8 7 8 q24 -6 51 -1 Z"/>
+        ${cap([154, 108], [120, 104], 7, 7.4, "f1")}
+        ${G("chest", [120, 104], `
+          ${cap([120, 104], [86, 104], 7.8, 6.8, "f1")}${disc([86, 104], 6.8, "f1")}
+          ${G("head", [86, 104], `
+            ${cap([86, 104], [74, 102], 5.2, 5.4, "f1")}${disc([67, 100], 8.8, "hd")}
+          `)}
+          ${G("armB", [84, 108], `
+            ${cap([84, 108], [68, 122], 5, 4.4, "fl")}
+            <g class="foreB">${cap([68, 122], [62, 130], 4.4, 3.6, "fl")}${hand([61, 132], "fl")}</g>
+          `)}
+        `)}
+      `)}
+    `)}
+    ${arc("M102 68 Q124 54 148 68")}`),
 
+  /* 4. 폼롤러 흉추 펴기 — 등 아래 원통, 머리·가슴이 뒤로 열린다 */
   "foam-roller": animFrame("foam-roller", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <ellipse class="eq" cx="128" cy="130" rx="25" ry="10"/>
-    <path class="ln" d="M192 126 L206 102 L199 141"/>
-    <g class="upper">
-      <path class="ln" d="M192 126 L128 116 L92 108"/>
-      <path class="ln2" d="M104 106 L88 92 L74 92"/>
-      <circle class="hd" cx="76" cy="100" r="9"/>
-      <path class="tgt" d="M128 116 L104 110"/>
-    </g>`),
+    ${mat(16, 208)}
+    ${roller([118, 131], 10)}
+    ${G("legFar", [160, 122], `
+      ${cap([160, 122], [182, 106], 7, 5.6, "f2")}
+      <g class="shinA">${cap([182, 106], [176, 128], 5.6, 4.2, "f2")}${foot([176, 128], -1, "f2")}</g>
+    `)}
+    ${G("trunk", [150, 118], `
+      ${cap([150, 118], [122, 114], 8.4, 7.8, "f1")}
+      ${G("upper", [122, 116], `
+        ${cap([122, 116], [102, 110], 7.8, 7.2, "f1")}
+        <path class="tgt" d="M126 110 q-11 -8 -24 -2 q9 11 26 10 Z"/>
+        ${G("head", [100, 108], `
+          ${cap([100, 108], [90, 104], 4.6, 4.8, "f1")}${disc([84, 101], 8.4, "hd")}
+        `)}
+        ${G("armA", [96, 108], `
+          ${cap([96, 108], [84, 96], 4.8, 4.2, "f2")}
+          <g class="foreA">${cap([84, 96], [72, 92], 4.2, 3.4, "f2")}${hand([70, 91], "f2")}</g>
+        `)}
+        ${G("armB", [102, 112], `
+          ${cap([102, 112], [90, 100], 5, 4.2, "fl")}
+          <g class="foreB">${cap([90, 100], [78, 96], 4.2, 3.4, "fl")}${hand([76, 95], "fl")}</g>
+        `)}
+      `)}
+    `)}
+    ${G("legNear", [156, 122], `
+      ${cap([156, 122], [178, 104], 7.4, 5.8, "fl")}
+      <g class="shinB">${cap([178, 104], [172, 128], 5.8, 4.2, "fl")}${foot([172, 128], -1, "fl")}</g>
+    `)}
+    ${arc("M78 100 Q68 110 78 120")}`),
 
+  /* 5. 도어웨이 가슴 */
   "doorway": animFrame("doorway", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M70 32 L70 144"/>
-    <path class="eq" d="M70 32 L96 32"/>
-    <g class="fig">
-      <circle class="hd" cx="140" cy="34" r="9"/>
-      <path class="ln" d="M140 44 L140 86"/>
-      <path class="ln" d="M140 86 L140 112 L140 140"/>
-      <path class="ln2" d="M139 56 L114 56 L74 56"/>
-      <path class="ln2" d="M74 56 L74 32"/>
-      <g class="pec"><path class="tgt" d="M136 52 L120 66"/></g>
-    </g>`),
+    ${ground(20, 220)}
+    ${doorFrame()}
+    ${figure({
+      hip: [116, 100], sh: [108, 60], head: [106, 38], dir: -1,
+      knee: [108, 120], ankle: [102, 136],
+      el: [64, 60], wr: [62, 38],
+      far: { hip: [120, 100], knee: [122, 120], ankle: [118, 136], sh: [108, 61], el: [110, 82], wr: [112, 100] },
+      chestW: 10.4, waistW: 8.8, pelvisW: 10, shoulderW: 7,
+      chestTgt: `<path class="tgt" d="M104 56 q-14 1 -20 10 q11 8 22 5 Z"/>`
+    })}
+    ${arc("M76 78 Q68 92 76 104")}`),
 
+  /* 6. 밴드 외회전 — 팔꿈치를 옆구리에 고정, 전완이 바깥으로 */
   "band-er": animFrame("band-er", `
-    <circle class="hd" cx="120" cy="33" r="10"/>
-    <path class="ln" d="M120 43 L120 96"/>
-    <path class="ln" d="M120 96 L112 120 L110 142"/>
-    <path class="ln" d="M120 96 L128 120 L130 142"/>
-    <path class="ln2" d="M120 56 L102 74"/>
-    <path class="ln2" d="M120 56 L138 74"/>
-    <g class="fore-l"><path class="tgt" d="M102 74 L116 66"/></g>
-    <g class="fore-r"><path class="tgt" d="M138 74 L124 66"/></g>
-    <path class="eq" d="M102 74 L86 78"/>
-    <path class="eq" d="M138 74 L154 78"/>`),
+    ${ground(20, 220)}
+    <path class="eqe" d="M38 76 h12 v10 h-12 Z"/>
+    <path class="eqf" d="M40 80 h8 v52 h-8 Z"/>
+    <g class="bandMove" style="transform-origin:48px 84px">${band([48, 84], [106, 80], 7)}</g>
+    ${figure({
+      hip: [122, 90], sh: [124, 52], head: [126, 32], dir: 1,
+      knee: [118, 114], ankle: [116, 134],
+      el: [138, 74], wr: [108, 80],
+      far: { hip: [116, 90], knee: [112, 114], ankle: [110, 134], sh: [118, 53], el: [116, 76], wr: [118, 94] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7.2,
+      armTgt: `<path class="tgt" d="M132 60 q-9 3 -8 12 q9 2 12 -8 Z"/>`
+    })}
+    ${arc("M106 78 Q103 71 109 64")}`),
 
+  /* 7. 밴드 풀어파트 */
   "band-pull-apart": animFrame("band-pull-apart", `
-    <circle class="hd" cx="120" cy="33" r="10"/>
-    <path class="ln" d="M120 43 L120 96"/>
-    <path class="ln" d="M120 96 L114 120 L112 142"/>
-    <path class="ln" d="M120 96 L126 120 L128 142"/>
-    <g class="band"><path class="eq" d="M76 66 L164 66"/></g>
-    <g class="arm-l"><path class="tgt" d="M120 52 L86 62 L74 66"/></g>
-    <g class="arm-r"><path class="tgt" d="M120 52 L154 62 L166 66"/></g>
-    <path class="tgt" d="M104 50 Q120 43 136 50"/>`),
+    ${ground(20, 220)}
+    <g class="bandGrp">${band([82, 64], [158, 64], 6)}</g>
+    ${figure({
+      hip: [120, 90], sh: [120, 52], head: [120, 32], dir: 1,
+      knee: [112, 114], ankle: [110, 134],
+      el: [100, 60], wr: [82, 64],
+      far: { hip: [128, 90], knee: [130, 114], ankle: [132, 134], sh: [120, 53], el: [140, 60], wr: [158, 64] },
+      chestW: 10.4, waistW: 8.8, pelvisW: 10, shoulderW: 7.4,
+      chestTgt: `<path class="tgt" d="M104 46 q16 -6 32 0 q-9 8 -16 8 q-7 0 -16 -8 Z"/>`
+    })}
+    ${arc("M66 48 Q56 58 62 70")}${arc("M176 48 Q186 58 180 70")}`),
 
+  /* 8. 월 슬라이드 — 등 대고 팔을 W→Y */
   "wall-slide": animFrame("wall-slide", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M62 34 L62 144"/>
-    <g class="fig">
-      <circle class="hd" cx="130" cy="34" r="9"/>
-      <path class="ln" d="M130 44 L128 86"/>
-      <path class="ln" d="M128 86 L124 112 L122 140"/>
-      <path class="ln" d="M128 86 L134 112 L136 140"/>
-      <g class="arm"><path class="ln2" d="M129 54 L100 62 L64 46"/>
-        <path class="tgt" d="M112 56 L102 62"/></g>
-    </g>
-    <path class="ghost" d="M64 28 L64 88"/>`),
+    ${ground(20, 220)}
+    ${wall(46, 10)}
+    ${figure({
+      hip: [80, 92], sh: [78, 54], head: [80, 34], dir: 1,
+      knee: [76, 116], ankle: [74, 136],
+      el: [64, 64], wr: [66, 46],
+      far: { hip: [84, 92], knee: [86, 116], ankle: [88, 136], sh: [78, 55], el: [72, 70], wr: [74, 52] },
+      chestW: 9.8, waistW: 8.6, pelvisW: 9.8, shoulderW: 6.8,
+      armTgt: `<path class="tgt" d="M70 56 q-7 -1 -10 5 q5 6 11 4 Z"/>`
+    })}
+    ${arc("M56 60 Q48 42 62 32")}`),
 
+  /* 9. 어깨 원 그리기 */
   "shoulder-circle": animFrame("shoulder-circle", `
-    <circle class="hd" cx="120" cy="33" r="10"/>
-    <path class="ln" d="M120 43 L120 96"/>
-    <path class="ln" d="M120 96 L114 120 L112 142"/>
-    <path class="ln" d="M120 96 L126 120 L128 142"/>
-    <g class="arm-l"><path class="tgt" d="M120 52 L74 52"/></g>
-    <g class="arm-r"><path class="ln" d="M120 52 L166 52"/></g>
-    <circle class="ghost ring" cx="120" cy="52" r="44"/>`),
+    ${ground(20, 220)}
+    <ellipse class="ghost ring" cx="104" cy="76" rx="27" ry="25"/>
+    <ellipse class="ghost ring" cx="138" cy="76" rx="27" ry="25"/>
+    ${figure({
+      hip: [120, 90], sh: [120, 52], head: [120, 32], dir: 1,
+      knee: [112, 114], ankle: [110, 134],
+      el: [106, 74], wr: [104, 94],
+      far: { hip: [128, 90], knee: [132, 114], ankle: [134, 134], sh: [120, 53], el: [136, 74], wr: [138, 94] },
+      chestW: 10.4, waistW: 8.8, pelvisW: 10, shoulderW: 7.4,
+      chestTgt: `<path class="tgt" d="M108 44 q12 -7 24 0 q-8 7 -12 7 q-4 0 -12 -7 Z"/>`
+    })}`),
 
+  /* 10. 쓰레드 니들 */
   "thread-needle": animFrame("thread-needle", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="ln2" d="M100 100 L92 140"/>
-    <path class="ln2" d="M158 106 L152 140"/>
-    <g class="trunk">
-      <path class="ln" d="M100 100 L158 106"/>
-      <path class="tgt" d="M118 100 Q132 92 146 102"/>
-      <g class="arm"><path class="ln2" d="M104 104 L98 120 L122 130"/></g>
-      <circle class="hd" cx="88" cy="98" r="9"/>
-    </g>`),
+    ${mat(16, 208)}
+    ${cap([174, 132], [162, 116], 5.6, 6.6, "f2")}${cap([162, 116], [170, 130], 5.6, 4.2, "f2")}
+    ${foot([170, 130], -1, "f2")}
+    ${G("pelvis", [160, 110], `
+      ${cap([160, 110], [172, 124], 7.6, 6, "f1")}
+      ${G("spine", [160, 110], `
+        <path class="tgt" d="M158 103 q-28 -7 -54 2 q3 9 8 8 q22 -7 46 -2 Z"/>
+        ${cap([160, 110], [124, 108], 7, 7.4, "f1")}
+        ${G("chest", [124, 108], `
+          ${cap([124, 108], [96, 112], 7.8, 7, "f1")}
+          ${G("head", [96, 112], `
+            ${cap([96, 112], [88, 112], 4.8, 5, "f1")}${disc([82, 118], 8.2, "hd")}
+          `)}
+          ${G("reach", [104, 116], `
+            ${cap([104, 116], [118, 128], 5, 4.4, "fl")}
+            <g class="foreB" style="transform-origin:${org([118, 128])}">${cap([118, 128], [98, 130], 4.4, 3.6, "fl")}${hand([96, 131], "fl")}</g>
+            <path class="tgt" d="M112 102 q11 7 6 17 q-11 -1 -13 -13 Z"/>
+          `)}
+        `)}
+      `)}
+    `)}
+    ${G("supportArm", null, `
+      ${cap([96, 112], [90, 124], 5, 4.4, "f2")}
+      <g class="foreA">${cap([90, 124], [94, 133], 4.4, 3.6, "f2")}${hand([95, 134], "f2")}</g>
+    `)}
+    ${arc("M86 122 Q108 134 128 126")}`),
 
+  /* 11. 흉추 회전 — 앉아서 손을 머리 뒤로, 상체 비틀기 */
   "thoracic-rotation": animFrame("thoracic-rotation", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M92 108 L150 108"/>
-    <path class="eq" d="M96 108 L96 144"/>
-    <path class="eq" d="M146 108 L146 144"/>
-    <path class="ln" d="M112 108 L108 140"/>
-    <path class="ln" d="M130 108 L134 140"/>
-    <g class="upper">
-      <path class="ln" d="M120 50 L120 108"/>
-      <path class="ln2" d="M104 68 L136 68"/>
-      <g class="arms"><path class="tgt" d="M100 62 L140 62"/></g>
-      <circle class="hd" cx="120" cy="40" r="9"/>
-    </g>`),
+    ${mat(16, 208)}
+    ${cap([150, 124], [178, 118], 7, 5.8, "f2")}${cap([178, 118], [184, 132], 5.8, 4.2, "f2")}
+    ${foot([184, 132], -1, "f2")}
+    ${G("trunk", [112, 124], `
+      ${G("twist", [112, 124], `
+        ${cap([112, 124], [112, 102], 10, 9.4, "f1")}
+        ${cap([112, 102], [112, 80], 9.4, 8.6, "f1")}
+        ${cap([101, 84], [123, 84], 7, 7, "f1")}
+        ${cap([112, 80], [114, 70], 4.8, 5.4, "f1")}${disc([115, 61], 8.6, "hd")}
+        ${G("armA", [102, 86], `
+          ${cap([102, 86], [88, 74], 5, 4.4, "f2")}
+          <g class="foreA">${cap([88, 74], [104, 66], 4.4, 3.6, "f2")}${hand([106, 65], "f2")}</g>
+        `)}
+        ${G("armB", [122, 86], `
+          ${cap([122, 86], [140, 76], 5.2, 4.4, "fl")}
+          <g class="foreB">${cap([140, 76], [124, 66], 4.4, 3.6, "fl")}${hand([122, 64], "fl")}</g>
+          <path class="tgt" d="M104 90 q14 -5 21 4 q-12 7 -21 2 Z"/>
+        `)}
+      `)}
+    `)}
+    <g class="legsSeated">
+      ${cap([116, 126], [146, 112], 8, 6.2, "fl")}
+      ${G("shinB", [146, 112], `${cap([146, 112], [150, 130], 6.2, 4.4, "fl")}${foot([150, 130], -1, "fl")}`)}
+    </g>
+    ${arc("M82 66 Q76 84 88 98")}`),
 
-  /* ---------- 하체 ---------- */
+  /* 12. 힙힌지 */
   "hip-hinge": animFrame("hip-hinge", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="ln" d="M116 86 L116 112 L116 140"/>
-    <path class="tgt" d="M110 82 Q124 96 126 116"/>
-    <g class="trunk">
-      <path class="ln" d="M116 44 L116 86"/>
-      <circle class="hd" cx="116" cy="34" r="9"/>
-      <g class="arm"><path class="ln2" d="M117 54 L122 76 L126 94"/></g>
-    </g>
-    <path class="ghost" d="M116 44 L152 66"/>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [122, 88], sh: [120, 50], head: [119, 29], dir: 1,
+      knee: [118, 112], ankle: [116, 134],
+      el: [118, 72], wr: [116, 90],
+      far: { hip: [116, 88], knee: [113, 112], ankle: [111, 134], sh: [118, 51], el: [121, 72], wr: [120, 90] },
+      chestW: 9.8, waistW: 8.4, pelvisW: 9.8, shoulderW: 6.8,
+      thighTgt: `<path class="tgt" d="M124 94 q10 4 10 14 q-11 2 -14 -8 Z"/>`,
+      chestTgt: `<path class="tgt" d="M126 86 q12 -1 14 -10 q-15 -2 -18 7 Z"/>`
+    })}
+    ${arc("M156 74 Q166 58 156 44")}`),
 
+  /* 13. 맨몸 스쿼트 — 엉덩이를 뒤·아래로, 무릎 앞으로, 발은 지면 고정 */
   "squat": animFrame("squat", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <g class="leg-b">
-        <path class="ln2" d="M122 84 L130 112"/>
-        <path class="ln2" d="M130 112 L124 140"/>
-      </g>
-      <g class="trunk">
-        <path class="ln" d="M116 44 L116 84"/>
-        <circle class="hd" cx="116" cy="34" r="9"/>
-        <g class="arm"><path class="ln2" d="M117 54 L131 64 L142 60"/></g>
-      </g>
-      <g class="thigh">
-        <path class="tgt" d="M116 84 L124 112"/>
-        <g class="shin"><path class="ln" d="M124 112 L118 140"/></g>
-      </g>
-    </g>
-    <path class="ghost" d="M96 34 L96 62"/>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [120, 88], sh: [120, 50], head: [120, 30], dir: 1,
+      knee: [118, 112], ankle: [116, 134],
+      el: [110, 72], wr: [106, 90],
+      far: { hip: [116, 88], knee: [114, 112], ankle: [112, 134], sh: [118, 51], el: [108, 72], wr: [104, 90] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7,
+      thighTgt: `<path class="tgt" d="M124 92 q10 6 6 18 q-12 0 -13 -12 Z"/>`
+    })}
+    ${arc("M158 70 Q168 84 158 96")}`),
 
+  /* 14. 레그 스윙 — 벽 잡고 한 다리 앞뒤로 */
   "leg-swing": animFrame("leg-swing", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M44 40 L44 144"/>
-    <circle class="hd" cx="100" cy="33" r="9"/>
-    <path class="ln" d="M100 43 L100 86"/>
-    <path class="ln2" d="M99 54 L78 66 L56 72"/>
-    <path class="ln" d="M100 86 L100 112 L100 140"/>
-    <g class="swing"><path class="tgt" d="M100 86 L118 108 L128 132"/></g>
-    <path class="ghost" d="M100 86 L82 112 L72 136"/>`),
+    ${ground(20, 220)}
+    ${wall(28, 10)}
+    ${G("swing", [112, 92], `
+      ${cap([112, 92], [134, 110], 8.4, 6.3, "f2")}${disc([134, 110], 6.3, "f2")}
+      <path class="tgt" d="M118 98 q10 4 14 12 q-9 6 -17 -2 Z"/>
+      <g class="shinS">${cap([134, 110], [144, 132], 6.3, 4.5, "f2")}${foot([144, 132], 1, "f2")}</g>
+    `)}
+    ${figure({
+      hip: [112, 92], sh: [110, 54], head: [111, 34], dir: 1,
+      knee: [112, 116], ankle: [111, 136],
+      el: [90, 66], wr: [70, 62],
+      far: { hip: [108, 92], knee: [108, 116], ankle: [107, 136], sh: [110, 55], el: [108, 76], wr: [106, 94] },
+      chestW: 9.8, waistW: 8.6, pelvisW: 9.8, shoulderW: 6.8
+    })}
+    ${arc("M156 118 Q164 134 152 140")}`),
 
+  /* 15. 런지 */
   "lunge": animFrame("lunge", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <circle class="hd" cx="118" cy="33" r="9"/>
-      <path class="ln" d="M118 43 L116 84"/>
-      <path class="ln2" d="M117 54 L128 70 L133 84"/>
-      <g class="leg-b"><path class="ln" d="M116 84 L98 108 L90 130"/></g>
-      <g class="leg-f">
-        <path class="tgt" d="M116 84 L134 108"/>
-        <path class="ln" d="M134 108 L130 140"/>
-      </g>
-    </g>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [120, 88], sh: [120, 50], head: [120, 30], dir: 1,
+      knee: [140, 110], ankle: [144, 132],
+      el: [120, 72], wr: [120, 90],
+      far: { hip: [120, 88], knee: [98, 112], ankle: [82, 130], sh: [118, 51], el: [116, 72], wr: [116, 90] },
+      chestW: 9.8, waistW: 8.4, pelvisW: 9.8, shoulderW: 6.8,
+      thighTgt: `<path class="tgt" d="M124 90 q12 6 10 16 q-12 0 -14 -10 Z"/>`
+    })}
+    ${arc("M166 112 Q172 126 162 136")}`),
 
+  /* 16. 사이드 런지 */
   "side-lunge": animFrame("side-lunge", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <circle class="hd" cx="120" cy="33" r="9"/>
-      <path class="ln" d="M120 43 L120 88"/>
-      <path class="ln2" d="M119 54 L94 68 L84 82"/>
-      <path class="ln2" d="M121 54 L146 68 L156 82"/>
-      <g class="leg-l">
-        <path class="ln" d="M120 88 L96 112"/>
-        <path class="ln" d="M96 112 L92 140"/>
-      </g>
-      <g class="leg-r">
-        <path class="ln" d="M120 88 L144 112"/>
-        <path class="tgt" d="M144 112 L150 140"/>
-      </g>
-      <path class="tgt" d="M110 92 L118 104"/>
-    </g>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [122, 90], sh: [122, 52], head: [122, 32], dir: 1,
+      knee: [150, 104], ankle: [148, 132],
+      el: [146, 66], wr: [158, 74],
+      far: { hip: [112, 90], knee: [92, 106], ankle: [86, 132], sh: [112, 53], el: [100, 68], wr: [88, 76] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7.4,
+      thighTgt: `<path class="tgt" d="M112 96 q6 10 -2 18 q-10 -6 -8 -18 Z"/>`
+    })}
+    ${arc("M106 104 Q96 116 102 128")}`),
 
+  /* 17. 카프 레이즈 — 발끝으로 상승, 종아리 수축 */
   "calf-raise": animFrame("calf-raise", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <circle class="hd" cx="112" cy="32" r="9"/>
-      <path class="ln" d="M112 42 L112 84"/>
-      <path class="ln2" d="M111 52 L104 72 L100 90"/>
-      <path class="ln2" d="M113 52 L120 72 L124 90"/>
-      <path class="ln" d="M112 84 L112 110 L112 134"/>
-      <path class="ln" d="M118 84 L118 110 L118 134"/>
-    </g>
-    <g class="foot">
-      <path class="ln2" d="M112 134 L130 140"/>
-      <path class="ln2" d="M118 134 L134 140"/>
-    </g>
-    <path class="tgt" d="M106 106 Q112 116 110 132"/>
-    <path class="ghost" d="M150 128 L150 108"/>`),
+    ${ground(20, 220)}
+    <path class="eqf" d="M96 137 H182 V142 H96 Z"/>
+    ${figure({
+      hip: [122, 86], sh: [122, 48], head: [122, 28], dir: 1,
+      knee: [120, 110], ankle: [120, 132],
+      el: [114, 70], wr: [112, 88],
+      far: { hip: [116, 86], knee: [113, 110], ankle: [112, 132], sh: [120, 49], el: [112, 70], wr: [110, 88] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7,
+      legExtra: `<path class="tgt" d="M114 108 q7 3 7 15 q-8 1 -9 -7 Z"/>`
+    })}
+    <path class="ghost" d="M192 126 L192 108"/>`),
 
+  /* 17-b. 종아리 스트레칭 */
   "calf-stretch": animFrame("calf-stretch", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M52 44 L52 144"/>
-    <g class="fig">
-      <circle class="hd" cx="98" cy="34" r="9"/>
-      <path class="ln" d="M98 44 L96 88"/>
-      <path class="ln2" d="M97 54 L78 52 L56 54"/>
-      <path class="ln" d="M96 88 L108 112 L104 140"/>
-      <path class="tgt" d="M94 88 L74 112 L58 138"/>
-    </g>
-    <path class="ghost" d="M96 88 L92 112"/>`),
+    ${ground(20, 220)}
+    ${wall(28, 10)}
+    ${figure({
+      hip: [110, 92], sh: [100, 54], head: [95, 34], dir: -1,
+      knee: [110, 114], ankle: [108, 134],
+      el: [78, 60], wr: [62, 58],
+      far: { hip: [118, 92], knee: [136, 112], ankle: [152, 132], sh: [100, 55], el: [82, 62], wr: [68, 60] },
+      chestW: 9.6, waistW: 8.4, pelvisW: 9.6, shoulderW: 6.6
+    })}
+    <path class="tgt" d="M136 116 q9 2 9 13 q-9 2 -12 -6 Z"/>
+    ${arc("M136 124 Q124 128 118 134")}`),
 
+  /* 18. 글루트 브리지 — 어깨는 바닥, 골반을 들어 몸통·허벅지가 한 선 */
   "glute-bridge": animFrame("glute-bridge", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <circle class="hd" cx="58" cy="126" r="9"/>
-    <g class="hips">
-      <path class="ln" d="M70 128 L130 132"/>
-      <path class="ln" d="M130 132 L154 108"/>
-      <path class="ln" d="M154 108 L146 140"/>
-      <path class="tgt" d="M128 130 L152 110"/>
-    </g>
-    <path class="ln2" d="M74 130 L94 138"/>
-    <path class="ghost" d="M130 132 L130 110"/>`),
+    ${mat(16, 208)}
+    ${G("legFar", [160, 134], `
+      ${cap([140, 112], [162, 108], 6.6, 5.4, "f2")}
+      <g class="shinA">${cap([162, 108], [158, 134], 5.4, 4.2, "f2")}${foot([158, 134], 1, "f2")}</g>
+    `)}
+    ${G("hips", [94, 130], `
+      ${cap([140, 112], [116, 122], 8.6, 8.2, "f1")}
+      ${cap([116, 122], [96, 130], 8.2, 6.6, "f1")}
+      ${cap([96, 130], [80, 132], 6.2, 5.4, "f1")}${disc([72, 133], 8.2, "hd")}
+      <path class="tgt" d="M132 106 q14 0 16 10 q-14 5 -22 -4 Z"/>
+      ${G("armA", [98, 132], `
+        ${cap([98, 132], [116, 137], 4.6, 4, "f2")}
+        <g class="foreA">${cap([116, 137], [134, 138], 4, 3.2, "f2")}</g>
+      `)}
+      ${G("armB", [100, 136], `
+        ${cap([100, 136], [118, 140], 4.8, 4, "fl")}
+        <g class="foreB">${cap([118, 140], [136, 141], 4, 3.2, "fl")}</g>
+      `)}
+    `)}
+    ${G("legsNear", [162, 134], `
+      ${cap([140, 112], [164, 106], 7.2, 5.8, "fl")}
+      <g class="shinB">${cap([164, 106], [162, 134], 5.8, 4.2, "fl")}${foot([162, 134], 1, "fl")}</g>
+    `)}
+    <path class="ghost" d="M150 96 L150 108"/>`),
 
+  /* 19. 대퇴사두 스트레칭 */
   "quad-stretch": animFrame("quad-stretch", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <circle class="hd" cx="104" cy="33" r="9"/>
-    <path class="ln" d="M104 43 L104 86"/>
-    <path class="ln" d="M104 86 L104 112 L104 140"/>
-    <g class="pull"><path class="tgt" d="M104 86 L118 106 L114 130"/></g>
-    <g class="hand"><path class="ln2" d="M103 52 L90 84 L112 124"/></g>
-    <path class="ghost" d="M120 128 L108 104"/>`),
+    ${ground(20, 220)}
+    ${G("thighQ", [124, 88], `
+      ${cap([124, 88], [124, 112], 8.6, 6.5, "f1")}
+      ${G("shinQ", [124, 112], `
+        ${cap([124, 112], [146, 100], 6.4, 4.6, "f1")}${disc([124, 112], 6.5, "f1")}
+        ${foot([146, 100], 1, "f1", 1)}
+      `)}
+    `)}
+    ${figure({
+      hip: [118, 88], sh: [122, 50], head: [123, 30], dir: 1,
+      knee: [116, 112], ankle: [114, 134],
+      el: [136, 72], wr: [146, 92],
+      far: { hip: [114, 88], knee: [110, 112], ankle: [108, 134], sh: [120, 51], el: [110, 72], wr: [108, 90] },
+      chestW: 10, waistW: 8.6, pelvisW: 10, shoulderW: 6.8,
+      thighTgt: `<path class="tgt" d="M118 98 q11 1 13 11 q-12 2 -17 -7 Z"/>`
+    })}
+    ${arc("M158 110 Q166 104 160 96")}`),
 
+  /* 20. 햄스트링 스트레칭 */
   "hamstring-stretch": animFrame("hamstring-stretch", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M148 112 L208 112"/>
-    <path class="eq" d="M152 112 L152 144"/>
-    <path class="eq" d="M204 112 L204 144"/>
-    <path class="ln" d="M88 90 L88 114 L88 140"/>
-    <path class="ln2" d="M88 90 L144 112"/>
-    <path class="tgt" d="M96 94 L140 112"/>
-    <g class="trunk">
-      <path class="ln" d="M88 46 L88 90"/>
-      <circle class="hd" cx="88" cy="36" r="9"/>
-      <path class="ln2" d="M89 56 L112 76 L134 86"/>
-    </g>`),
+    ${ground(20, 220)}
+    ${bench(150, 214, 108)}
+    ${G("legFar", [96, 92], `
+      ${cap([96, 92], [92, 114], 8, 6.2, "f2")}
+      <g class="shinA">${cap([92, 114], [90, 134], 6.2, 4.5, "f2")}${foot([90, 134], 1, "f2")}</g>
+    `)}
+    ${cap([100, 92], [152, 106], 7, 5.2, "f2")}${foot([152, 106], 1, "f2")}
+    ${figure({
+      hip: [96, 92], sh: [94, 54], head: [96, 34], dir: 1,
+      knee: [96, 114], ankle: [94, 134],
+      el: [104, 74], wr: [120, 88],
+      far: { hip: [100, 92], knee: [100, 114], ankle: [98, 134], sh: [94, 55], el: [100, 75], wr: [112, 88] },
+      chestW: 9.6, waistW: 8.4, pelvisW: 9.6, shoulderW: 6.6
+    })}
+    <path class="tgt" d="M108 96 q22 2 36 10 q-6 6 -15 2 q-12 -4 -19 -6 Z"/>
+    ${arc("M68 70 Q58 84 66 96")}`),
 
+  /* 21. 둔근(4자) 스트레칭 */
   "figure4": animFrame("figure4", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="eq" d="M96 108 L158 108"/>
-    <path class="eq" d="M100 108 L100 144"/>
-    <path class="eq" d="M154 108 L154 144"/>
-    <g class="trunk">
-      <path class="ln" d="M112 52 L112 108"/>
-      <circle class="hd" cx="112" cy="42" r="9"/>
-      <path class="ln2" d="M113 62 L128 80 L140 92"/>
-    </g>
-    <path class="ln" d="M112 108 L146 108 L144 140"/>
-    <g class="crossed">
-      <path class="tgt" d="M146 108 L164 96 L180 106"/>
-    </g>`),
+    ${mat(16, 208)}
+    ${G("trunk", [102, 128], `
+      ${cap([102, 128], [102, 108], 10, 9.2, "f1")}
+      ${cap([102, 108], [104, 90], 9.2, 8.4, "f1")}
+      ${cap([92, 92], [114, 92], 7, 7, "f1")}
+      ${cap([104, 90], [108, 80], 4.8, 5.2, "f1")}${disc([110, 72], 8.8, "hd")}
+      ${G("armA", [94, 94], `
+        ${cap([94, 94], [110, 110], 5, 4.4, "f2")}
+        <g class="foreA">${cap([110, 110], [126, 118], 4.4, 3.6, "f2")}</g>
+      `)}
+      ${G("armB", [112, 94], `
+        ${cap([112, 94], [126, 110], 5.2, 4.4, "fl")}
+        <g class="foreB">${cap([126, 110], [140, 116], 4.4, 3.6, "fl")}</g>
+      `)}
+    `)}
+    ${cap([110, 130], [148, 118], 7, 5.6, "fl")}${disc([148, 118], 5.6, "fl")}
+    ${G("crossed", [148, 118], `
+      ${cap([148, 118], [126, 112], 5.4, 4.4, "fl")}${disc([124, 112], 4, "fl")}
+      <path class="tgt" d="M128 106 q10 -1 14 7 q-9 6 -17 1 Z"/>
+    `)}
+    ${arc("M84 96 Q74 110 82 122")}`),
 
-  /* ---------- 상체·정리 ---------- */
+  /* 22. 광배 스트레칭 — 한 팔을 머리 위로 넘겨 옆으로 숙임 */
   "lat-stretch": animFrame("lat-stretch", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <path class="ln" d="M166 118 L176 142"/>
-    <path class="ln" d="M154 122 L140 144"/>
-    <g class="trunk">
-      <path class="ln" d="M166 118 L96 106"/>
-      <path class="ln2" d="M96 106 L62 120 L46 132"/>
-      <circle class="hd" cx="84" cy="102" r="9"/>
-      <path class="tgt" d="M104 104 L144 112"/>
-    </g>`),
+    ${ground(20, 220)}
+    ${figure({
+      hip: [120, 90], sh: [120, 52], head: [120, 32], dir: 1,
+      knee: [114, 114], ankle: [112, 134],
+      el: [136, 34], wr: [156, 20],
+      far: { hip: [126, 90], knee: [132, 114], ankle: [134, 134], sh: [120, 53], el: [112, 76], wr: [110, 94] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7.2,
+      armTgt: `<path class="tgt" d="M128 56 q-14 8 -16 26 q11 2 16 -10 Z"/>`
+    })}
+    ${arc("M168 30 Q180 52 168 66")}`),
 
+  /* 23. 목·승모 이완 */
   "neck-trap": animFrame("neck-trap", `
-    <g class="neck"><circle class="hd" cx="120" cy="40" r="11"/></g>
-    <path class="ln" d="M120 51 L120 74"/>
-    <path class="ln" d="M120 74 L120 116"/>
-    <path class="ln" d="M120 116 L112 124 L110 146"/>
-    <path class="ln" d="M120 116 L128 124 L130 146"/>
-    <path class="ln2" d="M120 78 L98 96"/>
-    <path class="ln2" d="M120 78 L142 96"/>
-    <path class="ln2" d="M118 79 L92 66 L104 46"/>
-    <path class="tgt" d="M120 54 L140 66"/>`),
+    ${ground(24, 216)}
+    ${figure({
+      hip: [120, 90], sh: [120, 52], head: [120, 30], headR: 10, headPivot: [120, 48], dir: 1,
+      knee: [112, 114], ankle: [110, 134],
+      el: [132, 74], wr: [128, 94],
+      far: { hip: [128, 90], knee: [132, 114], ankle: [134, 134], sh: [120, 53], el: [108, 74], wr: [110, 94] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7.2,
+      armTgt: `<path class="tgt" d="M126 46 q11 -4 15 5 q-8 6 -15 3 Z"/>`
+    })}
+    ${G("pullArm", [132, 55], `
+      ${cap([132, 55], [150, 42], 5.2, 4.4, "fl")}
+      ${G("foreP", [150, 42], `
+        ${cap([150, 42], [134, 26], 4.4, 3.6, "fl")}${disc([132, 25], 4, "fl")}
+      `)}
+    `)}
+    ${arc("M148 12 Q158 18 152 28")}`),
 
+  /* 24. 크로스바디 어깨 */
   "crossbody": animFrame("crossbody", `
-    <circle class="hd" cx="120" cy="33" r="10"/>
-    <path class="ln" d="M120 43 L120 94"/>
-    <path class="ln" d="M120 94 L114 118 L112 142"/>
-    <path class="ln" d="M120 94 L126 118 L128 142"/>
-    <g class="armr"><path class="tgt" d="M122 54 L158 64 L120 76"/></g>
-    <g class="arml"><path class="ln2" d="M118 54 L98 72 L128 66"/></g>`),
+    ${ground(24, 216)}
+    ${figure({
+      hip: [120, 90], sh: [120, 52], head: [120, 32], dir: 1,
+      knee: [112, 114], ankle: [110, 134],
+      el: [96, 60], wr: [72, 68],
+      far: { hip: [128, 90], knee: [132, 114], ankle: [134, 134], sh: [120, 53], el: [112, 76], wr: [110, 94] },
+      chestW: 10.2, waistW: 8.8, pelvisW: 10, shoulderW: 7.2,
+      armTgt: `<path class="tgt" d="M134 50 q8 8 1 18 q-9 -5 -5 -16 Z"/>`
+    })}
+    ${arc("M62 58 Q54 66 62 76")}`),
 
+  /* 25. 호흡 정리 — 4초 들숨 / 6초 날숨, 손은 배 위 */
   "breathing": animFrame("breathing", `
-    <circle class="hd" cx="120" cy="44" r="10"/>
-    <path class="ln" d="M120 54 L120 104"/>
-    <path class="ln" d="M120 104 L96 116 L92 138"/>
-    <path class="ln" d="M120 104 L144 116 L148 138"/>
-    <path class="ln2" d="M120 62 L100 84 L94 100"/>
-    <path class="ln2" d="M120 62 L140 84 L146 100"/>
-    <g class="ribs">
-      <ellipse class="tgt" cx="120" cy="76" rx="19" ry="22" stroke-width="4"/>
-    </g>
-    <g class="barwrap"><path class="eq bar" d="M72 150 L168 150"/></g>
-    <text class="lab in" x="120" y="146">들숨 4초</text>
-    <text class="lab out" x="120" y="146">날숨 6초</text>`),
+    ${ground(24, 216)}
+    ${G("ribs", [120, 74], `<ellipse class="tgt halo" cx="120" cy="74" rx="18" ry="20"/>`)}
+    ${figure({
+      hip: [120, 92], sh: [120, 52], head: [120, 30], dir: 1,
+      knee: [114, 116], ankle: [112, 134],
+      el: [106, 76], wr: [116, 86],
+      far: { hip: [126, 92], knee: [132, 116], ankle: [134, 134], sh: [120, 53], el: [134, 76], wr: [124, 86] },
+      chestW: 11, waistW: 9, pelvisW: 10.2, shoulderW: 7.6
+    })}
+    <g class="barwrap"><path class="eq bar" d="M78 152 L162 152"/></g>
+    <text class="lab in" x="120" y="149">들숨 4초</text>
+    <text class="lab out" x="120" y="149">날숨 6초</text>`),
 
+  /* 26. 푸시업 */
   "pushup": animFrame("pushup", `
-    <line class="floor" x1="26" y1="144" x2="214" y2="144"/>
-    <g class="fig">
-      <circle class="hd" cx="76" cy="94" r="9"/>
-      <g class="upper">
-        <path class="ln" d="M87 98 L152 118"/>
-        <path class="tgt" d="M92 100 L118 108"/>
-      </g>
-      <g class="arm">
-        <path class="ln2" d="M90 104 L94 124"/>
-        <g class="fore"><path class="ln2" d="M94 124 L86 141"/></g>
-      </g>
-      <path class="ln" d="M152 118 L186 132 L202 140"/>
-    </g>`)
+    ${mat(16, 208)}
+    ${G("legFar", [186, 130], `
+      ${cap([186, 130], [156, 134], 6.6, 7.8, "f2")}${foot([156, 136], -1, "f2")}
+    `)}
+    ${G("body", [80, 98], `
+      ${cap([80, 98], [120, 108], 8.8, 9.6, "f1")}
+      ${cap([120, 108], [152, 120], 9.6, 8.4, "f1")}
+      ${cap([80, 98], [72, 90], 6.2, 5.6, "f1")}${disc([66, 86], 8.6, "hd")}
+      <path class="tgt" d="M88 100 q16 4 24 12 q-15 5 -26 -3 Z"/>
+      ${G("armA", [82, 100], `
+        ${cap([82, 100], [84, 118], 5, 4.4, "f2")}
+        <g class="foreA" style="transform-origin:${org([84, 118])}">${cap([84, 118], [78, 132], 4.4, 3.6, "f2")}${hand([76, 134], "f2")}</g>
+      `)}
+      ${G("armB", [78, 100], `
+        ${cap([78, 100], [82, 118], 5.2, 4.4, "fl")}${disc([82, 118], 4.6, "fl")}
+        <g class="foreB" style="transform-origin:${org([82, 118])}">${cap([82, 118], [74, 132], 4.4, 3.6, "fl")}${hand([72, 134], "fl")}</g>
+      `)}
+    `)}
+    ${cap([152, 132], [182, 138], 6.2, 4.8, "fl")}${foot([182, 138], 1, "fl")}
+    ${arc("M52 114 Q46 126 56 134")}`)
 };
 
 function animSVG(key) {
