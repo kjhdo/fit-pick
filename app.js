@@ -876,17 +876,34 @@
       ${o.showMeta === false ? "" : `<div class="anim-cap"><b>${m.label}</b><span>${m.parts}</span></div>`}
     </div>`;
   }
+  /* 3D 해부학 2컷 스테이지 — assets/poses 이미지가 있으면 그것을, 없으면 SVG 실루엣을 쓴다.
+     두 장을 0.9초 간격으로 교차 재생한다(styles.css 의 pose-swap). */
+  function poseCardHTML(key, opts) {
+    const o = opts || {};
+    const fr = poseFrames(key);
+    if (!fr) return animCardHTML(ANIM_SVG[key] ? key : "walk", o);
+    const m = animMeta(o.metaKey || key.replace(/^ex:/, ""));
+    const label = o.label !== undefined ? o.label : m.label;
+    const parts = o.parts !== undefined ? o.parts : m.parts;
+    return `<div class="anim-stage pose-stage${o.big ? " big" : ""}">
+      <img class="pose-frame pf1" src="${fr[0]}" alt="${label || "운동"} 시작 자세 3D 해부학 이미지" decoding="async">
+      <img class="pose-frame pf2" src="${fr[1]}" alt="${label || "운동"} 피크 자세 3D 해부학 이미지" decoding="async">
+      <span class="anim-live mint">● 2컷</span>
+      ${o.showMeta === false ? "" : `<div class="anim-cap"><b>${label || ""}</b><span>${parts || ""}</span></div>`}
+    </div>`;
+  }
+
   function openAnimGuide(key, name, how) {
     const k = ANIM_SVG[key] ? key : "walk";
     const m = animMeta(k);
     $("#animTitle").textContent = name || m.label || "동작 가이드";
-    $("#animBody").innerHTML = `${animCardHTML(k, { big: true, showMeta: false })}
+    $("#animBody").innerHTML = `${poseCardHTML(k, { big: true, showMeta: false })}
       <div class="anim-tags">
         <span class="big-badge lime">${m.label}</span>
         <span class="big-badge">${m.parts}</span>
       </div>
       <p class="stretch-how">${how || ""}</p>
-      <p class="stretch-sub">라임색으로 빛나는 부위가 이 동작이 겨냥하는 곳입니다. 애니메이션과 같은 속도로 천천히 따라 해 보세요.</p>`;
+      <p class="stretch-sub">민트색으로 빛나는 부위가 이 동작이 겨냥하는 근육입니다. 시작 자세와 피크 자세를 번갈아 보며 같은 속도로 천천히 따라 해 보세요.</p>`;
     $("#animModal").classList.remove("hidden");
   }
   function closeAnimGuide() {
@@ -1065,6 +1082,7 @@
     const units = totalUnits(), doneU = doneUnits();
     $("#pStep").textContent = stepLabel();
     $("#pBar").style.width = `${(units ? doneU / units : 0) * 100}%`;
+    const pb = $("#playerBody"); if (pb) pb.scrollTop = 0;   // 종목을 바꾸면 상단 3D 가이드부터 보이게
     if (!isMain(cur)) { renderStretchPlayer(cur); return; }
 
     const badgeShoulder = cur.shoulder === "safe"
@@ -1101,6 +1119,7 @@
     }).join("");
 
     $("#playerBody").innerHTML = `
+      ${poseCardHTML("ex:" + cur.id, { big: true, showMeta: false })}
       <div class="player-ex-name">${cur.name}</div>
       <div class="player-ex-meta">
         <span class="big-badge">${PART_LABEL[cur.part]}</span>
@@ -1171,7 +1190,7 @@
       return `<i class="${complete ? "done" : i === P.idx ? "cur" : ""}"></i>`;
     }).join("");
     $("#playerBody").innerHTML = `
-      ${animCardHTML(cur.anim || animKeyFor(cur.name), { big: true, showMeta: false })}
+      ${poseCardHTML(cur.anim || animKeyFor(cur.name), { big: true, showMeta: false })}
       <div class="player-ex-name">${cur.name}</div>
       <div class="player-ex-meta">
         ${badge}

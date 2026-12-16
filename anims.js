@@ -1,4 +1,4 @@
-/* FITPICK — 웜업·쿨다운 동작 가이드 애니메이션 (v1.4 인체 실루엣 개편)
+/* FITPICK — 웜업·쿨다운 동작 가이드 애니메이션 (v2.0 3D 해부학 2컷 + v1.4 실루엣 폴백)
    모든 웜업·쿨다운 항목은 data.js 의 ANIM_MAP 으로 아래 키에 매핑된다.
 
    설계
@@ -42,6 +42,46 @@ const ANIM_META = {
   "breathing": { label: "호흡 정리", parts: "흉곽 · 횡격막" },
   "pushup": { label: "푸시업", parts: "대흉근 · 삼두" }
 };
+
+/* ============================================================
+   3D 해부학 2컷 이미지 (v2.0)
+   - assets/poses/{자산}-1.webp(시작 자세) · {자산}-2.webp(피크 자세)
+   - 웜업·쿨다운 27종은 anim 키를 그대로, 본 운동 39종은 "ex:" + 운동 id 를 키로 쓴다.
+   - 동작이 사실상 같은 본 운동은 웜업 자산을 그대로 재사용한다(맨몸 스쿼트→squat 등).
+   - 아래 SVG 실루엣은 이미지가 없을 때의 폴백으로 남긴다.
+   ============================================================ */
+const POSE_ASSET = {
+  /* ── 웜업·쿨다운 27종 ── */
+  "walk": "walk", "a-skip": "a-skip", "cat-cow": "cat-cow", "foam-roller": "foam-roller",
+  "doorway": "doorway", "band-er": "band-er", "band-pull-apart": "band-pull-apart",
+  "wall-slide": "wall-slide", "shoulder-circle": "shoulder-circle", "thread-needle": "thread-needle",
+  "thoracic-rotation": "thoracic-rotation", "hip-hinge": "hip-hinge", "squat": "squat",
+  "leg-swing": "leg-swing", "lunge": "lunge", "side-lunge": "side-lunge", "calf-raise": "calf-raise",
+  "calf-stretch": "calf-stretch", "glute-bridge": "glute-bridge", "quad-stretch": "quad-stretch",
+  "hamstring-stretch": "hamstring-stretch", "figure4": "figure4", "lat-stretch": "lat-stretch",
+  "neck-trap": "neck-trap", "crossbody": "crossbody", "breathing": "breathing", "pushup": "pushup",
+
+  /* ── 본 운동 39종 ── */
+  "ex:leg-press": "ex-leg-press", "ex:hack-squat": "ex-hack-squat", "ex:squat": "ex-squat",
+  "ex:bodyweight-squat": "squat", "ex:rdl": "ex-rdl", "ex:leg-curl": "ex-leg-curl",
+  "ex:leg-extension": "ex-leg-extension", "ex:lunge": "ex-lunge", "ex:bulgarian": "ex-bulgarian",
+  "ex:hip-thrust": "ex-hip-thrust", "ex:glute-bridge": "glute-bridge", "ex:calf-raise": "calf-raise",
+  "ex:hip-hinge": "hip-hinge", "ex:seated-row": "ex-seated-row", "ex:lat-pulldown": "ex-lat-pulldown",
+  "ex:db-row": "ex-db-row", "ex:inverted-row": "ex-inverted-row", "ex:pull-up": "ex-pull-up",
+  "ex:face-pull": "ex-face-pull", "ex:shrug": "ex-shrug", "ex:band-pull-apart": "band-pull-apart",
+  "ex:band-er": "band-er", "ex:plank": "ex-plank", "ex:side-plank": "ex-side-plank",
+  "ex:deadbug": "ex-deadbug", "ex:bird-dog": "ex-bird-dog", "ex:hanging-knee": "ex-hanging-knee",
+  "ex:cable-crunch": "ex-cable-crunch", "ex:superman": "ex-superman", "ex:pushup": "pushup",
+  "ex:chest-press": "ex-chest-press", "ex:floor-press": "ex-floor-press", "ex:incline-walk": "ex-incline-walk",
+  "ex:running": "ex-running", "ex:cycle": "ex-cycle", "ex:rower": "ex-rower",
+  "ex:wall-slide": "wall-slide", "ex:thread-needle": "thread-needle", "ex:pec-stretch": "doorway"
+};
+
+/* 이미지 두 장의 경로. 매핑이 없으면 null → 화면은 SVG 실루엣으로 폴백한다. */
+function poseFrames(key) {
+  const a = POSE_ASSET[key];
+  return a ? [`assets/poses/${a}-1.webp`, `assets/poses/${a}-2.webp`] : null;
+}
 
 /* ============================================================
    그리기 도구

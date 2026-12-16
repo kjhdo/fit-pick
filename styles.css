@@ -670,6 +670,45 @@ main#views { padding-bottom: 104px; }
 }
 .anim-stage.big { height: 196px; }
 .anim-svg { width: 100%; height: 100%; display: block; }
+
+/* ---- 3D 해부학 2컷 (v2.0) -------------------------------------------------
+   생성 이미지 배경(#1e2024)과 스테이지 배경을 같게 두어 레터박스가 보이지 않는다.
+   두 프레임을 1.8초 주기로 교차 재생 — 각 자세 약 0.9초 노출, 0.18초 크로스페이드. */
+.anim-stage.pose-stage {
+  height: 232px;
+  background: radial-gradient(120% 100% at 50% 0%, #23262b 0%, #1e2024 55%, #191b1f 100%);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+.anim-stage.pose-stage.big { height: 288px; }
+.pose-frame {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; object-position: center;
+  -webkit-user-select: none; user-select: none;
+}
+.pose-frame.pf1 { animation: poseSwap1 1.8s ease-in-out infinite; }
+.pose-frame.pf2 { animation: poseSwap2 1.8s ease-in-out infinite; }
+@keyframes poseSwap1 {
+  0%, 45% { opacity: 1; }
+  51%, 94% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes poseSwap2 {
+  0%, 45% { opacity: 0; }
+  51%, 94% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.anim-live.mint {
+  color: #2ee6a6; background: rgba(46, 230, 166, 0.12);
+  border-color: rgba(46, 230, 166, 0.32);
+}
+@media (min-width: 520px) {
+  .anim-stage.pose-stage { height: 270px; }
+  .anim-stage.pose-stage.big { height: 340px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pose-frame { animation: none; }
+  .pose-frame.pf2 { display: none; }
+}
 .anim-svg g { transform-box: view-box; }
 
 /* ---- 팔레트 ---- */
