@@ -189,11 +189,11 @@
     let reps = ex.reps;
     let weight = ex.w[place] || 0;
     if (shoulder && ex.shoulder === "care") {
-      // 어깨에 부담 가는 동작은 무게·세트·횟수를 함께 낮춘다 (맨몸도 강도 감소)
+      // 어깨에 부담 가는 동작은 무게·세트·횟수를 함께 낮춘다 (맨몸도 강도 감소, 카디오는 시간 단위 유지)
       if (weight > 0) weight = Math.max(2.5, Math.round(weight * 0.8 / 2.5) * 2.5);
       if (sets >= 3) sets -= 1;
       const rn = parseInt(String(reps), 10);
-      if (rn) reps = Math.max(4, Math.round(rn * 0.8));
+      if (rn && ex.type !== "cardio") reps = Math.max(4, Math.round(rn * 0.8));
     }
     return { sets, reps, weight };
   }
@@ -1576,7 +1576,9 @@
     const blocked = S.shoulder && e.shoulder === "avoid";
     const noPlace = !e.places.includes(place);
     const plan = loadPlan(e, place, r.shoulder);
-    const repTxt = e.type === "cardio" ? String(plan.reps) : e.type === "time" ? String(plan.reps) : `${plan.reps}회`;
+    const repTxt = e.type === "cardio" ? String(plan.reps)
+      : e.type === "time" ? (/초$/.test(String(plan.reps)) ? String(plan.reps) : `${plan.reps}초`)
+        : `${plan.reps}회`;
     return `<button class="swap-item" data-pick="${e.id}" ${blocked ? "disabled" : ""}>
       <div class="swap-main">
         <div class="t">${e.name}
