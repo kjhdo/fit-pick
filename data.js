@@ -250,7 +250,7 @@ const EX = [
     id: "incline-walk", name: "인클라인 워크", en: "Treadmill Incline Walk", part: "cardio",
     places: ["gym"], equip: "트레드밀", type: "cardio", sets: 1, reps: "20분",
     w: { gym: 0, home: 0 }, rest: 0, shoulder: "safe", target: "지방 연소·둔근",
-    tips: ["경사 8~10%, 속도 5.0~5.7km/h로 대화는 가능하지만 땀이 나는 강도.", "손잡이를 잡지 말고 팔을 흔들며 걸어야 둔근이 실제로 일합니다.", "심박 130~145bpm 유지가 목표 — 20~30분이면 -7.4kg 목표에 직접 기여합니다."],
+    tips: ["경사 8~10%, 속도 5.0~5.7km/h로 대화는 가능하지만 땀이 나는 강도.", "손잡이를 잡지 말고 팔을 흔들며 걸어야 둔근이 실제로 일합니다.", "심박 130~145bpm을 유지하면 20~30분만으로도 지방 연소에 직접 기여합니다."],
     yt: "4mO58MDXmvo", ytCh: "김효정", ytTitle: "체지방 200% 태울 수 있는 러닝머신 루틴"
   },
   {

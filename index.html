@@ -32,10 +32,10 @@
         <h1>오늘의 루틴을<br>설계할게요</h1>
         <p>인바디 8회 추이 · 가민 기록 · 어깨 상태를 반영합니다</p>
         <div class="hero-stats">
-          <div><b id="hScore">72</b><span>인바디 점수</span></div>
-          <div><b id="hWeight">74.8</b><span>체중 kg</span></div>
-          <div><b id="hFat">23.6</b><span>체지방 %</span></div>
-          <div><b id="hGoal">68.2</b><span>체중 목표 kg</span></div>
+          <div><b id="hScore">—</b><span>인바디 점수</span></div>
+          <div><b id="hWeight">—</b><span>체중 kg</span></div>
+          <div><b id="hFat">—</b><span>체지방 %</span></div>
+          <div><b id="hGoal">—</b><span>체중 목표 kg</span></div>
         </div>
       </div>
 
@@ -81,17 +81,19 @@
       <div id="scoreArea"></div>
 
       <div class="card">
-        <div class="card-head"><h3>목표 진행</h3><span class="hint">2026-08-31 측정</span></div>
+        <div class="card-head"><h3>목표 진행</h3><span class="hint" id="goalMeasured"></span></div>
         <div class="goal-row" id="goalRows"></div>
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>부위별 발달</h3><span class="hint">InBody 270</span></div>
+        <div class="card-head"><h3>부위별 발달</h3><span class="hint" id="segDevice"></span></div>
         <div class="body-diagram">
           <div id="bodySvg"></div>
           <div class="legend" id="bodyLegend"></div>
         </div>
       </div>
+
+      <div id="bodyExtra"></div>
 
       <div class="card">
         <div class="card-head"><h3>추이</h3><span class="hint">최근 8회</span></div>
@@ -231,19 +233,19 @@
       </div>
       <div class="form-field">
         <label for="ibWeight">체중 (kg)</label>
-        <input type="number" id="ibWeight" step="0.1" inputmode="decimal" placeholder="74.8">
+        <input type="number" id="ibWeight" step="0.1" inputmode="decimal" placeholder="70.0">
       </div>
       <div class="form-field">
         <label for="ibMuscle">골격근량 (kg)</label>
-        <input type="number" id="ibMuscle" step="0.1" inputmode="decimal" placeholder="32.1">
+        <input type="number" id="ibMuscle" step="0.1" inputmode="decimal" placeholder="30.0">
       </div>
       <div class="form-field">
         <label for="ibFatPct">체지방률 (%)</label>
-        <input type="number" id="ibFatPct" step="0.1" inputmode="decimal" placeholder="23.6">
+        <input type="number" id="ibFatPct" step="0.1" inputmode="decimal" placeholder="20.0">
       </div>
       <div class="form-field">
         <label for="ibFatMass">체지방량 (kg)</label>
-        <input type="number" id="ibFatMass" step="0.1" inputmode="decimal" placeholder="17.7">
+        <input type="number" id="ibFatMass" step="0.1" inputmode="decimal" placeholder="14.0">
       </div>
     </div>
     <p class="note">체지방량을 비우면 체중 × 체지방률로 자동 계산합니다.</p>

@@ -357,6 +357,8 @@
     $("#bodyLegend").innerHTML = `<div class="row"><span class="nm">—</span><span class="muted">데이터 없음</span><span></span></div>`;
     $("#chartArea").innerHTML = `<div class="tiny muted" style="padding:16px 4px">인바디 기록을 불러오면 8회 추이 차트가 그려집니다.</div>`;
     $("#histArea").innerHTML = "";
+    if ($("#segDevice")) $("#segDevice").textContent = "";
+    if ($("#bodyExtra")) $("#bodyExtra").innerHTML = "";
   }
 
   function renderScore() {
@@ -393,6 +395,8 @@
   function renderGoalsProgress() {
     const l = latest();
     const I = PD.inbody;
+    const gm = $("#goalMeasured");
+    if (gm) gm.textContent = I.measured ? `${I.measured} 측정` : "";
     const rows = [
       { name: "체중", now: l.w, base: +I.weight, target: +I.targetWeight, unit: "kg", goodDir: -1 },
       { name: "골격근량", now: l.m, base: +I.muscle, target: +I.targetMuscle, unit: "kg", goodDir: 1 },
@@ -541,6 +545,14 @@
     renderGoalsProgress();
     renderBodyDiagram();
     renderChart();
+    const notes = (PD && Array.isArray(PD.notes)) ? PD.notes : [];
+    const extra = $("#bodyExtra");
+    if (extra) {
+      extra.innerHTML = notes.length ? `<div class="card">
+        <div class="card-head"><h3>분석 메모</h3><span class="hint">데이터 기준</span></div>
+        <ul style="margin:0;padding-left:16px;font-size:12px;color:var(--text-2);line-height:1.6">${notes.map(n => `<li>${n}</li>`).join("")}</ul>
+      </div>` : "";
+    }
   }
 
   /* ---------------- render: log ---------------- */
